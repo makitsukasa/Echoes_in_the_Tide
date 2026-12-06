@@ -1,76 +1,79 @@
 name: Dependabot auto-merge
 
 on:
-  pull_request_target:
-    branches: [ main ]
+  workflow_run:
+    workflows: [ "Deploy to GitHub Pages" ]
+    types: [ completed ]
 
-# pull_request_target は base ブランチの文脈で実行され、書き込み可能な
-# トークンを持つ。PR 側のコードは絶対に checkout しないこと
-# （checkout すると第三者のコードを書き込み権限付きで実行することになる）。
+# workflow_run は base ブランチ（main）の文脈で実行され、書き込み可能な
+# トークンを持つ。PR 側のコードは絶対に checkout しないこと。
 permissions:
-  contents: write
-  pull-requests: write
-  actions: write
+  contents: write
+  pull-requests: write
+  actions: write
 
 jobs:
-  auto-merge:
-    if: github.event.pull_request.user.login == 'dependabot[bot]'
-    runs-on: ubuntu-latest
+  auto-merge:
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
 
-    # このジョブは PR のコードを checkout しないため作業ディレクトリに .git が無い。
-    # gh は対象リポジトリを git remote から推測しようとして失敗するので、
-    # GH_REPO で明示する。
-    env:
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      GH_REPO: ${{ github.repository }}
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      EVENT_PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
+      HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
 
-    steps:
-      - name: Fetch Dependabot metadata
-        id: meta
-        uses: dependabot/fetch-metadata@v3
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Check PR and auto-merge if eligible
+        run: |
+          PR_NUMBER="$EVENT_PR_NUMBER"
+          if [ -z "$PR_NUMBER" ]; then
+            PR_NUMBER=$(gh pr list --state open --head "$HEAD_BRANCH" --json number --jq '.[0].number // empty')
+          fi
+          if [ -z "$PR_NUMBER" ]; then
+            echo "No open PR found for branch $HEAD_BRANCH"
+            exit 0
+          fi
 
-      - name: Wait for build to succeed
-        if: steps.meta.outputs.update-type != 'version-update:semver-major'
-        env:
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          # `gh pr checks --watch` は使わない。この workflow 自身も PR の
-          # チェックとして並ぶため、自分の完了を待って deadlock する。
-          # Deploy workflow のジョブ (build-and-deploy) だけを名指しで見る。
-          for _ in $(seq 1 60); do
-            state=$(gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/check-runs" \
-              --jq '.check_runs[] | select(.name == "build-and-deploy")
-                    | "\(.status):\(.conclusion)"' | head -n 1)
-            case "$state" in
-              completed:success) echo "build passed"; exit 0 ;;
-              completed:*)       echo "build failed ($state)"; exit 1 ;;
-              *)                 echo "waiting... (${state:-not started})" ;;
-            esac
-            sleep 20
-          done
-          echo "timed out waiting for build-and-deploy"
-          exit 1
+          PR_JSON=$(gh pr view "$PR_NUMBER" --json number,url,state,author,title,body)
+          STATE=$(echo "$PR_JSON" | jq -r '.state')
+          AUTHOR=$(echo "$PR_JSON" | jq -r '.author.login')
 
-      - name: Merge
-        if: steps.meta.outputs.update-type != 'version-update:semver-major'
-        env:
-          PR_URL: ${{ github.event.pull_request.html_url }}
-        run: gh pr merge "$PR_URL" --squash --delete-branch
+          if [ "$STATE" != "OPEN" ]; then
+            echo "PR #$PR_NUMBER is not OPEN ($STATE)"
+            exit 0
+          fi
+          if [ "$AUTHOR" != "app/dependabot" ] && [ "$AUTHOR" != "dependabot[bot]" ]; then
+            echo "PR #$PR_NUMBER author is $AUTHOR, skipping"
+            exit 0
+          fi
 
-      - name: Trigger deploy
-        # GITHUB_TOKEN による push は workflow を起動しない。
-        # workflow_dispatch と repository_dispatch だけがこの制限の例外なので、
-        # マージ後の Deploy は明示的に dispatch する。
-        # これが無いとマージされてもサイトが更新されない。
-        if: steps.meta.outputs.update-type != 'version-update:semver-major'
-        run: gh workflow run deploy.yml --ref main
+          IS_MAJOR=$(echo "$PR_JSON" | python3 -c '
+          import json, re, sys
+          data = json.load(sys.stdin)
+          text = (data.get("title") or "") + "\n" + (data.get("body") or "")
+          pairs = re.findall(r"from\s+v?(\d+)\.\d+\.\d+\s+to\s+v?(\d+)\.\d+\.\d+", text)
+          if not pairs:
+              print("unknown")
+          elif any(int(a) != int(b) for a, b in pairs):
+              print("major")
+          else:
+              print("ok")
+          ')
 
-      - name: Leave a note on major updates
-        if: steps.meta.outputs.update-type == 'version-update:semver-major'
-        env:
-          PR_URL: ${{ github.event.pull_request.html_url }}
-        run: |
-          gh pr comment "$PR_URL" --body \
-            'メジャー更新のため自動マージをスキップしました。手動で確認してください。'
+          PR_URL=$(echo "$PR_JSON" | jq -r '.url')
+          if [ "$IS_MAJOR" = "major" ]; then
+            echo "Major update detected on PR #$PR_NUMBER"
+            gh pr comment "$PR_URL" --body \
+              'メジャー更新のため自動マージをスキップしました。手動で確認してください。'
+            exit 0
+          fi
+          if [ "$IS_MAJOR" = "unknown" ]; then
+            echo "Could not determine semver update type, skipping for safety"
+            exit 0
+          fi
+
+          gh pr merge "$PR_URL" --squash --delete-branch
+          gh workflow run deploy.yml --ref main
