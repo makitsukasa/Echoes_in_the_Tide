@@ -1,79 +1,79 @@
 name: Dependabot auto-merge
 
 on:
-  workflow_run:
-    workflows: [ "Deploy to GitHub Pages" ]
-    types: [ completed ]
+  workflow_run:
+    workflows: [ "Deploy to GitHub Pages" ]
+    types: [ completed ]
 
 # workflow_run は base ブランチ（main）の文脈で実行され、書き込み可能な
 # トークンを持つ。PR 側のコードは絶対に checkout しないこと。
 permissions:
-  contents: write
-  pull-requests: write
-  actions: write
+  contents: write
+  pull-requests: write
+  actions: write
 
 jobs:
-  auto-merge:
-    if: >-
-      github.event.workflow_run.event == 'pull_request' &&
-      github.event.workflow_run.conclusion == 'success'
-    runs-on: ubuntu-latest
+  auto-merge:
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
 
-    env:
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      GH_REPO: ${{ github.repository }}
-      EVENT_PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
-      HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      EVENT_PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
+      HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
 
-    steps:
-      - name: Check PR and auto-merge if eligible
-        run: |
-          PR_NUMBER="$EVENT_PR_NUMBER"
-          if [ -z "$PR_NUMBER" ]; then
-            PR_NUMBER=$(gh pr list --state open --head "$HEAD_BRANCH" --json number --jq '.[0].number // empty')
-          fi
-          if [ -z "$PR_NUMBER" ]; then
-            echo "No open PR found for branch $HEAD_BRANCH"
-            exit 0
-          fi
+    steps:
+      - name: Check PR and auto-merge if eligible
+        run: |
+          PR_NUMBER="$EVENT_PR_NUMBER"
+          if [ -z "$PR_NUMBER" ]; then
+            PR_NUMBER=$(gh pr list --state open --head "$HEAD_BRANCH" --json number --jq '.[0].number // empty')
+          fi
+          if [ -z "$PR_NUMBER" ]; then
+            echo "No open PR found for branch $HEAD_BRANCH"
+            exit 0
+          fi
 
-          PR_JSON=$(gh pr view "$PR_NUMBER" --json number,url,state,author,title,body)
-          STATE=$(echo "$PR_JSON" | jq -r '.state')
-          AUTHOR=$(echo "$PR_JSON" | jq -r '.author.login')
+          PR_JSON=$(gh pr view "$PR_NUMBER" --json number,url,state,author,title,body)
+          STATE=$(echo "$PR_JSON" | jq -r '.state')
+          AUTHOR=$(echo "$PR_JSON" | jq -r '.author.login')
 
-          if [ "$STATE" != "OPEN" ]; then
-            echo "PR #$PR_NUMBER is not OPEN ($STATE)"
-            exit 0
-          fi
-          if [ "$AUTHOR" != "app/dependabot" ] && [ "$AUTHOR" != "dependabot[bot]" ]; then
-            echo "PR #$PR_NUMBER author is $AUTHOR, skipping"
-            exit 0
-          fi
+          if [ "$STATE" != "OPEN" ]; then
+            echo "PR #$PR_NUMBER is not OPEN ($STATE)"
+            exit 0
+          fi
+          if [ "$AUTHOR" != "app/dependabot" ] && [ "$AUTHOR" != "dependabot[bot]" ]; then
+            echo "PR #$PR_NUMBER author is $AUTHOR, skipping"
+            exit 0
+          fi
 
-          IS_MAJOR=$(echo "$PR_JSON" | python3 -c '
-          import json, re, sys
-          data = json.load(sys.stdin)
-          text = (data.get("title") or "") + "\n" + (data.get("body") or "")
-          pairs = re.findall(r"from\s+v?(\d+)\.\d+\.\d+\s+to\s+v?(\d+)\.\d+\.\d+", text)
-          if not pairs:
-              print("unknown")
-          elif any(int(a) != int(b) for a, b in pairs):
-              print("major")
-          else:
-              print("ok")
-          ')
+          IS_MAJOR=$(echo "$PR_JSON" | python3 -c '
+          import json, re, sys
+          data = json.load(sys.stdin)
+          text = (data.get("title") or "") + "\n" + (data.get("body") or "")
+          pairs = re.findall(r"from\s+v?(\d+)\.\d+\.\d+\s+to\s+v?(\d+)\.\d+\.\d+", text)
+          if not pairs:
+              print("unknown")
+          elif any(int(a) != int(b) for a, b in pairs):
+              print("major")
+          else:
+              print("ok")
+          ')
 
-          PR_URL=$(echo "$PR_JSON" | jq -r '.url')
-          if [ "$IS_MAJOR" = "major" ]; then
-            echo "Major update detected on PR #$PR_NUMBER"
-            gh pr comment "$PR_URL" --body \
-              'メジャー更新のため自動マージをスキップしました。手動で確認してください。'
-            exit 0
-          fi
-          if [ "$IS_MAJOR" = "unknown" ]; then
-            echo "Could not determine semver update type, skipping for safety"
-            exit 0
-          fi
+          PR_URL=$(echo "$PR_JSON" | jq -r '.url')
+          if [ "$IS_MAJOR" = "major" ]; then
+            echo "Major update detected on PR #$PR_NUMBER"
+            gh pr comment "$PR_URL" --body \
+              'メジャー更新のため自動マージをスキップしました。手動で確認してください。'
+            exit 0
+          fi
+          if [ "$IS_MAJOR" = "unknown" ]; then
+            echo "Could not determine semver update type, skipping for safety"
+            exit 0
+          fi
 
-          gh pr merge "$PR_URL" --squash --delete-branch
-          gh workflow run deploy.yml --ref main
+          gh pr merge "$PR_URL" --squash --delete-branch
+          gh workflow run deploy.yml --ref main
