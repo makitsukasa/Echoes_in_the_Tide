@@ -5,7 +5,8 @@ import { useAccount, useWalletClient } from 'wagmi';
 
 export const useSettingForm = () => {
   const { filebaseConfig, loadConfig, saveConfig, clearConfig } = useBottleStore();
-  const [apiKey, setApiKey] = useState('');
+  const [draftApiKey, setDraftApiKey] = useState<string | null>(null);
+  const apiKey = draftApiKey ?? filebaseConfig?.apiKey ?? '';
   const [isSaving, setIsSaving] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const { isConnected } = useAccount();
@@ -26,14 +27,8 @@ export const useSettingForm = () => {
     loadStoredConfig();
   }, [isConnected, walletClient]);
 
-  useEffect(() => {
-    if (filebaseConfig?.apiKey) {
-      setApiKey(filebaseConfig.apiKey);
-    }
-  }, [filebaseConfig]);
-
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setApiKey(e.target.value);
+    setDraftApiKey(e.target.value);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -65,7 +60,7 @@ export const useSettingForm = () => {
     }
     try {
       clearConfig();
-      setApiKey('');
+      setDraftApiKey('');
       toast.success('設定を削除しました');
     } catch (error) {
       console.error(error);
