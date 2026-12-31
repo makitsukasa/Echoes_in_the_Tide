@@ -83,11 +83,21 @@ function rpc(input) {
     await page.goto(site+'/');
     await page.getByText('今は流れ着いている小瓶がありません',{exact:true}).waitFor({timeout:20000});
     assert.ok(rpcCalls>=3);
+    const sample=page.getByRole('button',{name:'見本の小瓶を読む'});
+    await sample.click();
+    const demo=page.getByRole('dialog',{name:'見本の小瓶'});
+    await demo.getByText('見本・実際の海の小瓶ではありません',{exact:true}).waitFor();
+    assert.equal(await demo.getByRole('button').count(),1);
+    assert.equal(await demo.getByText('波音を聞きながら',{exact:false}).count(),1);
+    await demo.getByRole('button',{name:'閉じる'}).click();
+    assert.equal(await demo.count(),0);
     mode='error';await page.getByRole('button',{name:'読み込み直す'}).click();
     await page.getByText('読み込みに失敗しました',{exact:true}).waitFor({timeout:20000});
     assert.equal(await page.getByText('今は流れ着いている小瓶がありません',{exact:true}).count(),0);
+    assert.equal(await sample.count(),0);
     mode='bottles';await page.getByRole('button',{name:'読み込み直す'}).click();
     await page.getByRole('button',{name:'小瓶の中身を見る'}).click({timeout:20000});
+    assert.equal(await sample.count(),0);
     const modal=page.getByRole('dialog');
     await modal.getByText('海からこんにちは🌊',{exact:true}).waitFor();
     assert.equal(await modal.getByRole('button',{name:'ウォレットを接続してください'}).isDisabled(),true);
@@ -100,6 +110,6 @@ function rpc(input) {
     await page.goto(site+'/setting');
     await page.getByText('設定を保存するにはウォレットを接続してください。',{exact:false}).waitFor();
     assert.deepEqual(errors,[]);
-    console.log('PASS '+(v2?'V2':'V1')+' mobile static UI: empty / failure / recovery / UTF-8 modal / unauthenticated controls / four routes');
+    console.log('PASS '+(v2?'V2':'V1')+' mobile static UI: empty / fictional sample / failure / recovery / UTF-8 modal / unauthenticated controls / four routes');
   } finally {if(browser) await browser.close();await new Promise(resolve=>server.close(resolve));}
 })().catch(err=>{console.error(err);process.exitCode=1});

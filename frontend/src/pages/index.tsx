@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import Navbar from '../components/common/Navbar';
 import BottleModal from '../components/common/BottleModal';
 import { useDriftingBottles } from '../hooks/useDriftingBottles';
@@ -18,6 +19,8 @@ export default function Home() {
     reload,
   } = useDriftingBottles();
 
+  const [sampleOpen, setSampleOpen] = useState(false);
+  const canShowSample = !error && !isLoading && !warning && !uncertainHash && !isClaiming && bottles.length === 0;
   const basePath = process.env.NEXT_PUBLIC_BASE_PATH || '';
 
   return (
@@ -30,7 +33,7 @@ export default function Home() {
         />
 
         <button
-          onClick={reload}
+          onClick={() => { setSampleOpen(false); reload(); }}
           disabled={isLoading || isClaiming}
           className="absolute top-4 right-4 z-10 px-3 py-1 bg-white/70 text-gray-700 text-sm rounded hover:bg-white/90 disabled:opacity-50"
         >
@@ -49,7 +52,10 @@ export default function Home() {
           ) : isLoading ? (
             <p className="text-white drop-shadow">読み込み中...</p>
           ) : bottles.length === 0 ? (
-            <p className="text-white drop-shadow">{warning ? "表示できる小瓶を確認できませんでした" : "今は流れ着いている小瓶がありません"}</p>
+            <div className="flex flex-col items-center gap-3">
+              <p className="text-white drop-shadow">{warning ? "表示できる小瓶を確認できませんでした" : "今は流れ着いている小瓶がありません"}</p>
+              {canShowSample && <button type="button" onClick={() => setSampleOpen(true)} className="px-4 py-2 rounded bg-white/90 text-gray-700">見本の小瓶を読む</button>}
+            </div>
           ) : (
             bottles.map((bottle, index) => (
               <button
@@ -70,6 +76,12 @@ export default function Home() {
           )}
         </div>
 
+        {canShowSample && sampleOpen && (
+          <BottleModal
+            sampleMessage="波音を聞きながら、少しだけ肩の力を抜きました。これを読むあなたにも、穏やかな時間が訪れますように。"
+            onClose={() => setSampleOpen(false)}
+          />
+        )}
         {selectedBottle && (
           <BottleModal
             bottle={{
