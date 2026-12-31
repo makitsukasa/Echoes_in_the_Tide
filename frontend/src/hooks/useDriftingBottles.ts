@@ -1,42 +1,44 @@
 import { useEffect, useState, useCallback } from 'react';
 import { useAccount } from 'wagmi';
+import { polygon } from 'viem/chains';
 import { useBottleStore } from '../stores/useBottleStore';
 import { BottleData } from '../types/BottleType';
 import { useClaimBottle } from './useClaimBottle';
 
 export const useDriftingBottles = () => {
-  const { bottles, isLoading, error, fetchBottles } = useBottleStore();
-  const [selectedBottle, setSelectedBottle] = useState<BottleData | null>(null);
-  const { claimBottle, isLoading: isClaiming } = useClaimBottle();
-  const { address: myAddress, isConnected } = useAccount();
-
+  const { bottles, oceanLoading, oceanError, oceanWarning, oceanViewer, fetchBottles } = useBottleStore();
+  const [selection, setSelection] = useState<{ id: string; viewer: string | null } | null>(null);
+  const { claimBottle, isLoading: isClaiming, uncertainHash } = useClaimBottle();
+  const { address: myAddress, isConnected, chainId } = useAccount();
   useEffect(() => {
-    fetchBottles(myAddress);
+    void fetchBottles(myAddress);
   }, [fetchBottles, myAddress]);
 
   const reload = useCallback(() => {
-    fetchBottles(myAddress);
+    setSelection(null);
+    void fetchBottles(myAddress);
   }, [fetchBottles, myAddress]);
 
   const handleClaim = async (bottle: BottleData) => {
     try {
       await claimBottle(bottle.id);
-      setSelectedBottle(null);
+      setSelection(null);
     } catch {
-      // エラーメッセージは useClaimBottle 内で表示済み
+      // Error shown by the hook, including uncertain receipt status.
     } finally {
-      fetchBottles(myAddress);
+      void fetchBottles(useBottleStore.getState().oceanViewer ?? undefined);
     }
   };
 
+  // During an account change never make the previous user's selection actionable.
+  const viewer = myAddress?.toLowerCase() ?? null;
+  const current = oceanViewer === viewer;
+  const selectedBottle = current && selection?.viewer === viewer ? bottles.find(b => b.id === selection.id) ?? null : null;
+  const setSelectedBottle = (b: BottleData | null) => setSelection(b ? { id: b.id, viewer } : null);
   return {
-    bottles,
-    isLoading,
-    isConnected,
-    error,
-    selectedBottle,
-    setSelectedBottle,
-    handleClaim,
-    reload,
+    bottles: current ? bottles : [], isLoading: !current || oceanLoading,
+    isConnected, isWrongChain: isConnected && chainId !== polygon.id, isClaiming, uncertainHash,
+    error: oceanError, warning: oceanWarning,
+    selectedBottle: current ? selectedBottle : null, setSelectedBottle, handleClaim, reload,
   };
 };

@@ -1,10 +1,11 @@
-import { FormEvent, useState } from 'react';
+import { FormEvent, useState, useRef, useEffect } from 'react';
 import { toast } from 'sonner';
 import { useRouter } from 'next/router';
 import { ImageUploader } from './ImageUploader';
 import { useThrowBottle } from '../../hooks/useThrowBottle';
 import { uploadImageToFilebase, uploadMetadataToFilebase } from '../../utils/filebase';
-import { useBottleStore } from '../../stores/useBottleStore';
+import { useFilebaseConfig } from '../../utils/encryption';
+import { polygon } from 'viem/chains';
 import { BottleUploadMetadata } from '../../types/BottleType';
 import { useAccount } from 'wagmi';
 import { Base64 } from 'js-base64';
@@ -18,10 +19,12 @@ export const ThrowForm = () => {
   const [image, setImage] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
-  const { isConnected } = useAccount();
+  const { isConnected, address, chainId } = useAccount();
+  const busy = useRef(false);
 
-  const { filebaseConfig } = useBottleStore();
-  const { throwBottle, isLoading } = useThrowBottle();
+  const filebaseConfig = useFilebaseConfig(address);
+  const { throwBottle, isLoading, uncertainHash } = useThrowBottle();
+  useEffect(() => () => { if (previewUrl) URL.revokeObjectURL(previewUrl); }, [previewUrl]);
 
   const handleImageChange = (file: File | null) => {
     setImage(file);
@@ -35,10 +38,13 @@ export const ThrowForm = () => {
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
 
+    if (busy.current || uncertainHash) return;
     if (!isConnected) {
       toast.error('ウォレットを接続してください');
       return;
     }
+
+    if (chainId !== polygon.id) { toast.error('Polygon に切り替えてください'); return; }
 
     if (!message.trim()) {
       toast.error('メッセージを入力してください');
@@ -65,6 +71,7 @@ export const ThrowForm = () => {
     }
 
     try {
+      busy.current = true;
       setIsUploading(true);
       let uri: string;
       const metadata: BottleUploadMetadata = {
@@ -92,15 +99,14 @@ export const ThrowForm = () => {
       setPreviewUrl(null);
       router.push('/');
     } catch (error) {
-      console.error('[ThrowForm] 送信エラー:', error);
+      // Avoid logging request errors that could include a Filebase Authorization header.
       if (error instanceof Error && error.message.includes('Chain not configured')) {
         toast.error('ウォレットに Polygon ネットワークを追加してから接続し直してください（チェーンID: 137）');
       } else if (error instanceof Error && error.message.toLowerCase().includes('user rejected')) {
         toast.error('トランザクションがキャンセルされました');
-      } else {
-        toast.error('送信に失敗しました');
       }
     } finally {
+      busy.current = false;
       setIsUploading(false);
     }
   };
@@ -132,13 +138,15 @@ export const ThrowForm = () => {
         onImageChange={handleImageChange}
       />
 
+      <p className="text-sm text-gray-600">小瓶の本文と画像は公開され、チェーンへの記録は取り消せません。個人情報は入れないでください。送信にはガス代が必要です。</p>
+      {uncertainHash && !isLoading && !isUploading && <p role="alert" className="text-sm text-red-700">取引結果未確認です。再送せず<a className="underline" href={`https://polygonscan.com/tx/${uncertainHash}`} target="_blank" rel="noreferrer">取引を確認</a>してください。</p>}
       <div className="flex justify-center">
         <button
           type="submit"
           className="px-6 py-3 bg-blue-500 text-white font-medium rounded-md hover:bg-blue-600 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 disabled:opacity-50"
-          disabled={isLoading || isUploading}
+          disabled={isLoading || isUploading || !!uncertainHash}
         >
-          送信
+          {isUploading || isLoading ? "取引処理中…" : "小瓶を流す"}
         </button>
       </div>
     </form>

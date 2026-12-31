@@ -1,80 +1,48 @@
-import { useState, useEffect } from 'react';
-import { useBottleStore } from '../stores/useBottleStore';
+import { useState } from 'react';
 import { toast } from 'sonner';
 import { useAccount, useWalletClient } from 'wagmi';
+import { useEncryptedFilebaseStore } from '../utils/encryption';
 
 export const useSettingForm = () => {
-  const { filebaseConfig, loadConfig, saveConfig, clearConfig } = useBottleStore();
-  const [draftApiKey, setDraftApiKey] = useState<string | null>(null);
-  const apiKey = draftApiKey ?? filebaseConfig?.apiKey ?? '';
-  const [isSaving, setIsSaving] = useState(false);
-  const [isLoading, setIsLoading] = useState(true);
-  const { isConnected } = useAccount();
+  const { encryptedData, session, setWallet, save, unlock, clear } = useEncryptedFilebaseStore();
+  const { isConnected, address } = useAccount();
   const { data: walletClient } = useWalletClient();
-
-  useEffect(() => {
-    const loadStoredConfig = async () => {
-      if (isConnected && walletClient?.account) {
-        try {
-          await loadConfig(walletClient, walletClient.account);
-        } catch (error) {
-          console.error(error);
-          toast.error('設定の読み込みに失敗しました');
-        }
-      }
-      setIsLoading(false);
-    };
-    loadStoredConfig();
-  }, [isConnected, walletClient]);
-
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setDraftApiKey(e.target.value);
-  };
+  const [draft, setDraft] = useState<{ address?: string; value: string }>({ value: '' });
+  const apiKey = draft.address === address ? draft.value : '';
+  const [isSaving, setIsSaving] = useState(false);
+  const hasStored = !!address && encryptedData?.address === address.toLowerCase();
+  const isUnlocked = !!address && session?.address === address.toLowerCase();
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => setDraft({ address, value: e.target.value });
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isConnected || !walletClient?.account) {
-      toast.error('ウォレットを接続してください');
-      return;
-    }
-    if (!apiKey.trim()) {
-      toast.error('APIキーを入力してください');
-      return;
-    }
+    if (!isConnected || !walletClient?.account || !address) { toast.error('ウォレットを接続してください'); return; }
+    if (!apiKey.trim()) { toast.error('APIキーを入力してください'); return; }
     setIsSaving(true);
     try {
-      await saveConfig(walletClient, walletClient.account, { apiKey: apiKey.trim() });
+      setWallet(address);
+      await save({ apiKey: apiKey.trim() }, walletClient, walletClient.account);
+      setDraft({ value: '' });
       toast.success('設定を保存しました');
-    } catch (error) {
-      console.error(error);
-      toast.error('設定の保存に失敗しました');
-    } finally {
-      setIsSaving(false);
-    }
+    } catch {
+      toast.error('設定を保存できませんでした');
+    } finally { setIsSaving(false); }
   };
-
-  const handleClear = async () => {
-    if (!isConnected || !walletClient?.account) {
-      toast.error('ウォレットを接続してください');
-      return;
-    }
+  const handleUnlock = async () => {
+    if (!walletClient?.account || !address || !hasStored) return;
+    setIsSaving(true);
     try {
-      clearConfig();
-      setDraftApiKey('');
-      toast.success('設定を削除しました');
-    } catch (error) {
-      console.error(error);
-      toast.error('設定の削除に失敗しました');
-    }
+      setWallet(address);
+      await unlock(walletClient, walletClient.account);
+      toast.success('画像投稿の設定を開きました');
+    } catch {
+      toast.error('設定を開けませんでした。署名できるウォレットで再試行するか、新しいキーを登録してください');
+    } finally { setIsSaving(false); }
   };
-
-  return {
-    apiKey,
-    isConnected,
-    isLoading,
-    isSaving,
-    handleChange,
-    handleSubmit,
-    handleClear,
+  const handleClear = () => {
+    clear();
+    setDraft({ value: '' });
+    toast.success('このブラウザに保存した設定を削除しました');
   };
+  return { apiKey, isConnected, isSaving, hasStored, isUnlocked, handleChange, handleSubmit, handleClear, handleUnlock };
 };

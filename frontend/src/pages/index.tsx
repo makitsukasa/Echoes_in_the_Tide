@@ -7,6 +7,10 @@ export default function Home() {
     bottles,
     isLoading,
     isConnected,
+    isWrongChain,
+    isClaiming,
+    uncertainHash,
+    warning,
     error,
     selectedBottle,
     setSelectedBottle,
@@ -15,17 +19,6 @@ export default function Home() {
   } = useDriftingBottles();
 
   const basePath = process.env.NEXT_PUBLIC_BASE_PATH || '';
-
-  if (error) {
-    return (
-      <div className="min-h-screen bg-gray-100">
-        <Navbar />
-        <main className="flex items-center justify-center h-[calc(100vh-4rem)]">
-          <p className="text-red-500">エラーが発生しました: {error.message}</p>
-        </main>
-      </div>
-    );
-  }
 
   return (
     <div className="min-h-screen bg-gray-100">
@@ -38,20 +31,30 @@ export default function Home() {
 
         <button
           onClick={reload}
-          disabled={isLoading}
+          disabled={isLoading || isClaiming}
           className="absolute top-4 right-4 z-10 px-3 py-1 bg-white/70 text-gray-700 text-sm rounded hover:bg-white/90 disabled:opacity-50"
         >
           読み込み直す
         </button>
 
-        <div className="absolute bottom-10 left-0 right-0 flex justify-center space-x-12">
-          {isLoading ? (
+        <div className="absolute top-16 left-3 right-3 bg-white/90 rounded p-3 text-sm text-gray-700" role="status">
+          {uncertainHash && !isClaiming ? <>取引結果未確認。再送せず<a className="underline" href={`https://polygonscan.com/tx/${uncertainHash}`} target="_blank" rel="noreferrer">取引を確認</a>してください。</>
+            : error ? '海の状態を取得できません。読み込み直してください。'
+            : warning ? warning
+            : '海に流れ着いた小瓶を眺めてみましょう。拾う・流す操作にはウォレットとガス代が必要です。'}
+        </div>
+        <div className="absolute bottom-10 left-0 right-0 flex justify-center gap-2 sm:gap-12 px-2">
+          {error ? (
+            <p className="text-white drop-shadow">読み込みに失敗しました</p>
+          ) : isLoading ? (
             <p className="text-white drop-shadow">読み込み中...</p>
           ) : bottles.length === 0 ? (
-            <p className="text-white drop-shadow">今は流れ着いている小瓶がありません</p>
+            <p className="text-white drop-shadow">{warning ? "表示できる小瓶を確認できませんでした" : "今は流れ着いている小瓶がありません"}</p>
           ) : (
             bottles.map((bottle, index) => (
-              <div
+              <button
+                type="button"
+                aria-label="小瓶の中身を見る"
                 key={bottle.id}
                 onClick={() => setSelectedBottle(bottle)}
                 style={{ transform: `rotate(${index * 15 - 15}deg)` }}
@@ -60,9 +63,9 @@ export default function Home() {
                 <img
                   src={`${basePath}/bottle.webp`}
                   alt="小瓶"
-                  className="w-32 h-32 object-contain drop-shadow-lg"
+                  className="w-24 h-24 sm:w-32 sm:h-32 object-contain drop-shadow-lg"
                 />
-              </div>
+              </button>
             ))
           )}
         </div>
@@ -73,15 +76,18 @@ export default function Home() {
               ...selectedBottle,
               tokenId: selectedBottle.id,
               tokenURI: selectedBottle.tokenURI || '',
-              image: selectedBottle.image || `${basePath}/bottle.webp`,
+              image: selectedBottle.image,
               status: '漂流中',
-              timestamp: new Date().toLocaleString('ja-JP'),
-              date: selectedBottle.date || new Date().toLocaleDateString('ja-JP'),
+              timestamp: '',
+              date: selectedBottle.date || '',
             }}
             onClose={() => setSelectedBottle(null)}
             showClaimButton={true}
             isConnected={isConnected}
             onClaim={handleClaim}
+            claimDisabled={isWrongChain || isClaiming || !!uncertainHash}
+            isClaiming={isClaiming}
+            isWrongChain={isWrongChain}
           />
         )}
       </main>

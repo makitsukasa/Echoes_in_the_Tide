@@ -1,13 +1,14 @@
 import { polygon } from 'viem/chains';
 import { walletConnect, injected } from 'wagmi/connectors';
-import { createConfig, http } from 'wagmi';
+import { createConfig } from 'wagmi';
+import { polygonTransport } from './chainBottles';
 
 const projectId = 'a1375d06956bdf6f3658945bc76a989f';
 
 export const wagmiConfig = createConfig({
   chains: [polygon],
   transports: {
-    [polygon.id]: http(),
+    [polygon.id]: polygonTransport(),
   },
   connectors: [
     injected({

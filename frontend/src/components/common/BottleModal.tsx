@@ -7,12 +7,14 @@ interface BottleModalProps {
   showClaimButton?: boolean;
   isConnected?: boolean;
   onClaim?: (bottle: Bottle) => void;
+  claimDisabled?: boolean;
+  isClaiming?: boolean;
+  isWrongChain?: boolean;
 }
 
-export default function BottleModal({ bottle, onClose, showClaimButton = false, isConnected = false, onClaim }: BottleModalProps) {
-  const basePath = process.env.NEXT_PUBLIC_BASE_PATH || '';
+export default function BottleModal({ bottle, onClose, showClaimButton = false, isConnected = false, onClaim, claimDisabled = false, isClaiming = false, isWrongChain = false }: BottleModalProps) {
   const handleModalClick = (e: MouseEvent) => {
-    if (e.target === e.currentTarget) {
+    if (!isClaiming && e.target === e.currentTarget) {
       onClose();
     }
   };
@@ -22,22 +24,16 @@ export default function BottleModal({ bottle, onClose, showClaimButton = false, 
       className="fixed inset-0 bg-black/20 backdrop-blur-[2px] flex items-center justify-center p-4 z-50"
       onClick={handleModalClick}
     >
-      <div className="bg-white rounded-lg p-6 max-w-md w-full shadow-xl">
+      <div role="dialog" aria-modal="true" aria-label="小瓶の中身" className="bg-white rounded-lg p-6 max-w-md w-full shadow-xl max-h-[90vh] overflow-auto">
         <h2 className="text-xl font-bold mb-4">小瓶の中身</h2>
-        <p className="text-gray-700 mb-4">{bottle.description}</p>
+        <p className="text-gray-700 mb-4 whitespace-pre-wrap break-words">{bottle.description || "メッセージの内容を取得できませんでした。"}</p>
         {bottle.image ? (
           <img
             src={bottle.image}
             alt="小瓶の中身"
             className="w-full h-48 object-contain rounded-lg"
           />
-        ) : (
-          <img
-            src={`${basePath}/bottle.webp`}
-            alt="小瓶の中身"
-            className="w-full h-48 object-contain rounded-lg"
-          />
-        )}
+        ) : null}
         <div className="mt-4 flex flex-col gap-2">
           <div className="flex justify-between items-center">
             {bottle.timestamp && (
@@ -46,14 +42,15 @@ export default function BottleModal({ bottle, onClose, showClaimButton = false, 
             {showClaimButton && (
               <button
                 onClick={() => isConnected && onClaim && onClaim(bottle)}
-                disabled={!isConnected}
+                disabled={!isConnected || claimDisabled}
                 className="px-4 py-2 bg-green-600 text-white rounded-md hover:bg-green-700 transition-colors duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                {isConnected ? '拾う' : 'ウォレットを接続してください'}
+                {isClaiming ? '取引確認中…' : !isConnected ? 'ウォレットを接続してください' : isWrongChain ? 'Polygon に切り替えてください' : '拾う'}
               </button>
             )}
             <button
               onClick={onClose}
+              disabled={isClaiming}
               className="px-4 py-2 bg-blue-500 text-white rounded-md hover:bg-blue-600 transition-colors duration-200"
             >
               閉じる

@@ -1,0 +1,13 @@
+const ts = require('typescript');
+const fs = require('node:fs');
+const path = require('node:path');
+const files = ['utils/chainBottles.ts','utils/subgraph.ts','utils/encryption.ts','constants/contracts.ts','types/BottleType.ts'];
+for (const file of files) {
+  const target = path.join('.test-build', file.replace(/\.ts$/, '.js'));
+  fs.mkdirSync(path.dirname(target), { recursive:true });
+  const result = ts.transpileModule(fs.readFileSync(path.join('src',file),'utf8'), {
+    compilerOptions: { module:ts.ModuleKind.CommonJS, target:ts.ScriptTarget.ES2022, esModuleInterop:true },
+    fileName:file,
+  });
+  fs.writeFileSync(target,result.outputText);
+}

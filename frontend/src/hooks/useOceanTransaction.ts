@@ -1,0 +1,113 @@
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useAccount, usePublicClient, useWriteContract } from 'wagmi';
+import { polygon } from 'viem/chains';
+import { toast } from 'sonner';
+import { OCEAN_ABI, OCEAN_CONTRACT_ADDRESS } from '../constants/contracts';
+import { wagmiConfig } from '../utils/wagmi';
+import type { Hash } from 'viem';
+
+// A transaction hash is public chain data, not a credential. Keep an unresolved
+// broadcast across navigation/reload so an uncertain result never silently becomes
+// a new send. No wallet key or message content is persisted.
+const pendingEvent = 'echoes-pending-transaction';
+const pending = new Map<string, Hash>();
+const storageKey = (address: string) => 'echoes-pending-' + polygon.id + '-' + address.toLowerCase();
+const readPending = (address?: string): Hash | null => {
+  if (!address || typeof window === 'undefined') return null;
+  const key = storageKey(address);
+  try {
+    const hash = localStorage.getItem(key);
+    return hash && /^0x[0-9a-f]{64}$/i.test(hash) ? hash as Hash : null;
+  } catch { return pending.get(key) ?? null; }
+};
+function writePending(address: string, hash: Hash | null) {
+  const key = storageKey(address);
+  if (hash) pending.set(key, hash); else pending.delete(key);
+  try {
+    if (hash) localStorage.setItem(key, hash); else localStorage.removeItem(key);
+  } catch { /* keep in memory */ }
+  window.dispatchEvent(new Event(pendingEvent));
+}
+function subscribe(callback: () => void) {
+  window.addEventListener(pendingEvent, callback);
+  window.addEventListener('storage', callback);
+  return () => {
+    window.removeEventListener(pendingEvent, callback);
+    window.removeEventListener('storage', callback);
+  };
+}
+
+export function useOceanTransaction() {
+  const { writeContractAsync } = useWriteContract();
+  const client = usePublicClient({ chainId: polygon.id });
+  const { isConnected, chainId, address } = useAccount();
+  const busy = useRef(false);
+  const [isLoading, setLoading] = useState(false);
+  const pendingHash = useSyncExternalStore(subscribe, () => readPending(address), () => null);
+
+  // On a fresh visit, clear only a transaction with a confirmed receipt. Never
+  // infer rejection after a timeout; a later confirmation is possible.
+  useEffect(() => {
+    if (!address || !pendingHash || !client || isLoading || busy.current) return;
+    let active = true;
+    client.getTransactionReceipt({ hash: pendingHash }).then(() => {
+      if (active && readPending(address) === pendingHash) writePending(address, null);
+    }).catch(() => { /* no verified receipt yet */ });
+    return () => { active = false; };
+  }, [address, pendingHash, client, isLoading]);
+
+  async function execute(action: { type: 'mint'; uri: string } | { type: 'claim'; id: string }) {
+    if (busy.current) throw new Error('処理中です');
+    if (!isConnected || !address) { toast.error('ウォレットを接続してください'); throw new Error('not connected'); }
+    // Upload/signature preparation can outlive the render that initiated it.
+    const state = wagmiConfig.state;
+    const connection = state.current && state.connections.get(state.current);
+    if (!connection || connection.accounts[0]?.toLowerCase() !== address.toLowerCase()) {
+      toast.error('ウォレットが切り替わりました。内容を確認してから操作してください。');
+      throw new Error('account changed');
+    }
+    if (chainId !== polygon.id || connection.chainId !== polygon.id) { toast.error('Polygon に切り替えてください'); throw new Error('wrong chain'); }
+    if (!client) { toast.error('Polygon に接続できません'); throw new Error('no client'); }
+    if (readPending(address)) { toast.error('前回の取引結果が未確認です。ウォレットで確認してください。'); throw new Error('uncertain receipt'); }
+    busy.current = true;
+    setLoading(true);
+    let hash: Hash | undefined;
+    let replaced = false;
+    try {
+      const args = { address: OCEAN_CONTRACT_ADDRESS as `0x${string}`, abi: OCEAN_ABI, chainId: polygon.id, account: address } as const;
+      hash = action.type === 'mint'
+        ? await writeContractAsync({ ...args, functionName: 'mintAndAssign', args: [action.uri] })
+        : await writeContractAsync({ ...args, functionName: 'claim', args: [BigInt(action.id)] });
+      writePending(address, hash);
+      const receipt = await client.waitForTransactionReceipt({
+        hash, confirmations: 1, timeout: 90000,
+        onReplaced: info => {
+          replaced = info.reason !== 'repriced';
+          hash = info.transaction.hash;
+          writePending(address, hash);
+        },
+      });
+      writePending(address, null);
+      hash = undefined;
+      if (replaced) throw new Error('Transaction replaced or cancelled');
+      if (receipt.status !== 'success') throw new Error('Transaction reverted');
+      toast.success(action.type === 'mint' ? '小瓶を流しました！' : '小瓶を拾いました！');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message.toLowerCase() : '';
+      if (hash) {
+        toast.error('取引の送信後、結果を確認できませんでした。再送せずウォレットで確認してください。');
+      } else if (msg.includes('not drifting in the ocean')) {
+        toast.error('すでに誰かに拾われました');
+      } else if (msg.includes('user rejected') || msg.includes('user denied') || msg.includes('replaced or cancelled')) {
+        toast.error('トランザクションは実行されませんでした');
+      } else {
+        toast.error(action.type === 'mint' ? '小瓶を流せませんでした' : '小瓶を拾えませんでした');
+      }
+      throw err;
+    } finally {
+      busy.current = false;
+      setLoading(false);
+    }
+  }
+  return { execute, isLoading, uncertainHash: pendingHash };
+}

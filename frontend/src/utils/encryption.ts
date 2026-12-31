@@ -1,112 +1,95 @@
-import { toast } from 'sonner';
-import { type WalletClient, type Account } from 'viem';
-import CryptoJS from 'crypto-js';
+import type { WalletClient, Account, Hex } from 'viem';
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 
-export interface FilebaseConfig {
-  apiKey: string;
+export interface FilebaseConfig { apiKey: string }
+export interface EncryptedConfig {
+  version: 2;
+  address: string;
+  iv: string;
+  ciphertext: string;
+}
+interface SessionConfig extends FilebaseConfig { address: string }
+
+const bytes = (value: string) => Uint8Array.from(atob(value), ch => ch.charCodeAt(0));
+const base64 = (value: ArrayBuffer | Uint8Array) => {
+  const array = value instanceof Uint8Array ? value : new Uint8Array(value);
+  return btoa(String.fromCharCode(...array));
+};
+export const signingMessage = (address: string) =>
+  'Echoes in the Tide: unlock private Filebase settings (v2). This is not a transaction. Do not share this signature. Wallet: ' + address.toLowerCase();
+
+async function deriveKey(signature: Hex) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(signature.toLowerCase()));
+  return crypto.subtle.importKey('raw', digest, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
 }
 
-interface EncryptedFilebaseState {
-  encryptedData: {
-    ciphertext: string;
-    signature: string;
-    address: string;
-  } | null;
-  sessionApiKey: string | null;
+export async function encryptConfig(config: FilebaseConfig, address: string, signature: Hex): Promise<EncryptedConfig> {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const cipher = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: new TextEncoder().encode(address.toLowerCase()) }, await deriveKey(signature), new TextEncoder().encode(JSON.stringify(config)));
+  return { version: 2, address: address.toLowerCase(), iv: base64(iv), ciphertext: base64(cipher) };
 }
 
-interface EncryptedFilebaseStore extends EncryptedFilebaseState {
-  loadConfig: (walletClient: WalletClient, account: Account) => Promise<FilebaseConfig | null>;
-  encryptAndStoreConfig: (config: FilebaseConfig, walletClient: WalletClient, account: Account) => Promise<void>;
-  clearConfig: () => void;
+export async function decryptConfig(record: EncryptedConfig, address: string, signature: Hex): Promise<FilebaseConfig> {
+  if (record.version !== 2 || record.address !== address.toLowerCase()) throw new Error('wallet mismatch');
+  const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes(record.iv), additionalData: new TextEncoder().encode(address.toLowerCase()) }, await deriveKey(signature), bytes(record.ciphertext));
+  const config: unknown = JSON.parse(new TextDecoder().decode(plain));
+  if (!config || typeof config !== 'object' || !('apiKey' in config) || typeof config.apiKey !== 'string' || !config.apiKey.trim()) throw new Error('invalid config');
+  return { apiKey: config.apiKey };
 }
 
-export const useEncryptedFilebaseStore = create<EncryptedFilebaseStore>()(
-  persist(
-    (set, get) => ({
-      encryptedData: null,
-      sessionApiKey: null,
-
-      loadConfig: async (walletClient: WalletClient, account: Account): Promise<FilebaseConfig | null> => {
-        // まずセッションストレージを確認
-        const sessionApiKey = get().sessionApiKey;
-        if (sessionApiKey) {
-          return { apiKey: sessionApiKey };
-        }
-
-        try {
-          const encryptedData = get().encryptedData;
-          if (!encryptedData) return null;
-
-          if (encryptedData.address.toLowerCase() !== account.address.toLowerCase()) {
-            return null;
-          }
-
-          const key = CryptoJS.SHA256(encryptedData.signature).toString();
-          const decrypted = CryptoJS.AES.decrypt(encryptedData.ciphertext, key).toString(CryptoJS.enc.Utf8);
-          if (!decrypted) return null;
-
-          const config = JSON.parse(decrypted);
-          set({ sessionApiKey: config.apiKey });
-          return config;
-        } catch (error) {
-          console.error('設定の読み込みに失敗しました:', error);
-          return null;
-        }
-      },
-
-      encryptAndStoreConfig: async (
-        config: FilebaseConfig,
-        walletClient: WalletClient,
-        account: Account
-      ): Promise<void> => {
-        try {
-          const configStr = JSON.stringify(config);
-
-          const signature = await walletClient.signMessage({
-            account,
-            message: 'Encrypt filebase config'
-          });
-
-          const key = CryptoJS.SHA256(signature).toString();
-          const ciphertext = CryptoJS.AES.encrypt(configStr, key).toString();
-
-          const encryptedData = {
-            ciphertext,
-            signature,
-            address: account.address
-          };
-
-          set({
-            encryptedData,
-            sessionApiKey: config.apiKey
-          });
-          toast.success('設定を保存しました');
-        } catch (error) {
-          console.error('設定の暗号化に失敗しました:', error);
-          toast.error('設定の保存に失敗しました');
-          throw error;
-        }
-      },
-
-      clearConfig: (): void => {
-        set({
-          encryptedData: null,
-          sessionApiKey: null
-        });
-        toast.success('設定を削除しました');
-      }
-    }),
-    {
-      name: 'encrypted-filebase-storage',
-      storage: createJSONStorage(() => localStorage),
-      partialize: (state) => ({
-        encryptedData: state.encryptedData,
-        sessionApiKey: state.sessionApiKey
-      })
+interface ConfigStore {
+  encryptedData: EncryptedConfig | null;
+  session: SessionConfig | null;
+  activeAddress: string | null;
+  setWallet: (address?: string) => void;
+  unlock: (walletClient: WalletClient, account: Account) => Promise<void>;
+  save: (config: FilebaseConfig, walletClient: WalletClient, account: Account) => Promise<void>;
+  clear: () => void;
+}
+let generation = 0;
+export const useEncryptedFilebaseStore = create<ConfigStore>()(persist((set, get) => ({
+  encryptedData: null, session: null, activeAddress: null,
+  setWallet: address => {
+    const normalized = address?.toLowerCase() ?? null;
+    if (get().activeAddress !== normalized) {
+      generation++;
+      set({ activeAddress: normalized, session: null });
     }
-  )
-);
+  },
+  unlock: async (walletClient, account) => {
+    const address = account.address.toLowerCase();
+    const record = get().encryptedData;
+    if (!record || record.address !== address || get().activeAddress !== address) throw new Error('wallet mismatch');
+    const request = ++generation;
+    const signature = await walletClient.signMessage({ account, message: signingMessage(address) });
+    const config = await decryptConfig(record, address, signature);
+    if (request !== generation || get().activeAddress !== address) throw new Error('account changed');
+    set({ session: { ...config, address } });
+  },
+  save: async (config, walletClient, account) => {
+    const address = account.address.toLowerCase();
+    if (get().activeAddress !== address) throw new Error('wallet mismatch');
+    const request = ++generation;
+    const signature = await walletClient.signMessage({ account, message: signingMessage(address) });
+    const encryptedData = await encryptConfig(config, address, signature);
+    if (request !== generation || get().activeAddress !== address) throw new Error('account changed');
+    set({ encryptedData, session: { ...config, address } });
+  },
+  clear: () => {
+    generation++;
+    set({ encryptedData: null, session: null });
+  },
+}), {
+  name: 'encrypted-filebase-storage', version: 2,
+  storage: createJSONStorage(() => localStorage),
+  // The old format persisted plaintext and a decrypting signature. Never migrate
+  // either into the new format; require a fresh, ideally rotated Filebase key.
+  migrate: () => ({ encryptedData: null }),
+  partialize: state => ({ encryptedData: state.encryptedData }),
+}));
 
+export function useFilebaseConfig(address?: string): FilebaseConfig | null {
+  const session = useEncryptedFilebaseStore(state => state.session);
+  return session && session.address === address?.toLowerCase() ? session : null;
+}

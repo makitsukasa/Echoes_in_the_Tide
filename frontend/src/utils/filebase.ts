@@ -29,6 +29,7 @@ export const uploadImageToFilebase = async (file: File, config: FilebaseConfig):
     }
 
     const data = await response.json();
+    if (typeof data.Hash !== "string" || !data.Hash) throw new Error("Filebase CID missing");
     return `ipfs://${data.Hash}`;
   } catch (error) {
     toast.error('画像のアップロードに失敗しました');
@@ -58,7 +59,7 @@ export const uploadMetadataToFilebase = async (metadata: BottleUploadMetadata, c
     }
 
     const data = await response.json();
-    console.log('メタデータのアップロードに成功しました', data);
+    if (typeof data.Hash !== "string" || !data.Hash) throw new Error("Filebase CID missing");
     return `ipfs://${data.Hash}`;
   } catch (error) {
     toast.error('メタデータのアップロードに失敗しました');

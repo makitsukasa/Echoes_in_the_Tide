@@ -1,82 +1,48 @@
 import { create } from 'zustand';
-import { persist } from 'zustand/middleware';
-import type { WalletClient, Account } from 'viem';
 import { BottleData, Bottle } from '../types/BottleType';
-import { useEncryptedFilebaseStore } from '../utils/encryption';
 import { fetchDriftingBottles, fetchUserClaimedBottles } from '../utils/subgraph';
 
 interface BottleStore {
   bottles: BottleData[];
   userBottles: Bottle[];
-  filebaseConfig: { apiKey: string } | null;
-  isLoading: boolean;
-  error: Error | null;
-  lastFetched: number | null;
-
-  fetchBottles: (excludedSender?: string) => Promise<void>;
-  fetchUserBottles: (address: string) => Promise<void>;
-  getBottleById: (id: string) => BottleData | undefined;
-
-  loadConfig: (walletClient: WalletClient, account: Account) => Promise<void>;
-  saveConfig: (walletClient: WalletClient, account: Account, config: { apiKey: string }) => Promise<void>;
-  setConfig: (config: { apiKey: string } | null) => void;
-  clearConfig: () => void;
+  oceanLoading: boolean;
+  userLoading: boolean;
+  oceanError: Error | null;
+  userError: Error | null;
+  oceanWarning: string | null;
+  userWarning: string | null;
+  userAddress: string | null;
+  oceanViewer: string | null;
+  fetchBottles: (viewer?: string) => Promise<void>;
+  fetchUserBottles: (address?: string) => Promise<void>;
 }
 
-export const useBottleStore = create<BottleStore>()(persist((set, get) => ({
-  bottles: [],
-  userBottles: [],
-  filebaseConfig: null,
-  isLoading: false,
-  error: null,
-  lastFetched: null,
-
-  fetchBottles: async (excludedSender) => {
-    set({ isLoading: true, error: null });
+let oceanRequest = 0;
+let userRequest = 0;
+export const useBottleStore = create<BottleStore>()(set => ({
+  bottles: [], userBottles: [],
+  oceanLoading: true, userLoading: false,
+  oceanError: null, userError: null,
+  oceanWarning: null, userWarning: null, userAddress: null, oceanViewer: null,
+  fetchBottles: async viewer => {
+    const request = ++oceanRequest;
+    set({ bottles: [], oceanViewer: viewer?.toLowerCase() ?? null, oceanLoading: true, oceanError: null, oceanWarning: null });
     try {
-      const bottles = await fetchDriftingBottles(excludedSender);
-      // console.log(excludedSender, 'fetchBottles()', bottles);
-      set({ bottles, lastFetched: Date.now(), isLoading: false });
-    } catch (error) {
-      set({ error: error as Error, isLoading: false });
-    }
-  },
-
-  fetchUserBottles: async (address) => {
-    if (!address) {
-      set({ error: new Error('ウォレットが接続されていません') });
-      return;
-    }
-    set({ isLoading: true, error: null });
-    try {
-      const bottles = await fetchUserClaimedBottles(address);
-      set({ userBottles: bottles, isLoading: false });
-    } catch (error) {
-      set({ error: error as Error, isLoading: false });
-    }
-  },
-
-  getBottleById: (id) => get().bottles.find(b => b.id === id),
-
-  setConfig: (config) => set({ filebaseConfig: config }),
-
-  loadConfig: async (walletClient, account) => {
-    try {
-      const config = await useEncryptedFilebaseStore.getState().loadConfig(walletClient, account);
-      set({ filebaseConfig: config });
+      const { bottles, warning } = await fetchDriftingBottles(viewer);
+      if (request === oceanRequest) set({ bottles, oceanWarning: warning, oceanLoading: false });
     } catch {
-      set({ filebaseConfig: null });
+      if (request === oceanRequest) set({ oceanError: new Error('海の状態を取得できません。通信状況を確認し、読み込み直してください。'), oceanLoading: false });
     }
   },
-
-  saveConfig: async (walletClient, account, config) => {
-    await useEncryptedFilebaseStore.getState().encryptAndStoreConfig(config, walletClient, account);
-    set({ filebaseConfig: config });
+  fetchUserBottles: async address => {
+    const request = ++userRequest;
+    set({ userBottles: [], userAddress: address?.toLowerCase() ?? null, userLoading: !!address, userError: null, userWarning: null });
+    if (!address) return;
+    try {
+      const { bottles, warning } = await fetchUserClaimedBottles(address);
+      if (request === userRequest) set({ userBottles: bottles, userWarning: warning, userLoading: false });
+    } catch {
+      if (request === userRequest) set({ userError: new Error('所有する小瓶を取得できません。読み込み直してください。'), userLoading: false });
+    }
   },
-
-  clearConfig: () => {
-    useEncryptedFilebaseStore.getState().clearConfig();
-    set({ filebaseConfig: null });
-  },
-
-}), { name: 'bottle-store' }));
+}));

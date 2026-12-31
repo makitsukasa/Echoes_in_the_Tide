@@ -1,113 +1,105 @@
 import axios from 'axios';
-import { BottleData, BottleGraphData, BottleMetadata, Bottle } from '../types/BottleType';
+import type { Address } from 'viem';
+import { BottleData, BottleMetadata, Bottle } from '../types/BottleType';
+import { eligibleOcean, readOcean, readOwnedBottles, readRecentClaims, readRecentCreators, shuffled } from './chainBottles';
 
 const SUBGRAPH_URL = process.env.NEXT_PUBLIC_SUBGRAPH_URL ?? 'https://api.studio.thegraph.com/query/109981/ocean/version/latest';
 
-const GET_BOTTLES_QUERY = `{
-  driftingBottles {
-    id
-    tokenURI
-    sender
-  }
-}`;
+export interface BottleResult<T> { bottles: T[]; warning: string | null }
 
-function ipfsToHttp(url: string | undefined | null): string | undefined {
-  return url?.replace(/^ipfs:\/\//, 'https://ipfs.io/ipfs/');
+function ipfsToHttp(url: unknown): string | undefined {
+  if (typeof url !== 'string') return undefined;
+  const resolved = url.replace(/^ipfs:\/\//, 'https://ipfs.io/ipfs/');
+  try { return new URL(resolved).protocol === 'https:' ? resolved : undefined; } catch { return undefined; }
 }
 
-/** IPFS / data URI から取得する生のメタデータ。外部データなので全フィールド任意 */
-interface RawBottleMetadata {
-  name?: string;
-  description?: string;
-  message?: string;
-  image?: string;
-  animation_url?: string;
+export function decodeMetadata(data: unknown): BottleMetadata {
+  if (!data || typeof data !== 'object') return {};
+  const raw = data as Record<string, unknown>;
+  const str = (v: unknown) => typeof v === 'string' ? v : undefined;
+  return {
+    name: str(raw.name), description: str(raw.description) ?? str(raw.message),
+    message: str(raw.message), image: ipfsToHttp(raw.image),
+  };
 }
 
-/** bottleClaimeds クエリの 1 件 */
-interface ClaimedGraphData {
-  tokenId: string;
-  blockTimestamp: string;
-}
-
-/** bottleMinteds クエリの 1 件 */
-interface MintedGraphData {
-  tokenId: string;
-  tokenURI: string;
-}
-
-async function fetchBottleMetadata(tokenURI: string): Promise<BottleMetadata> {
+/** Data or IPFS metadata is untrusted; do not render executable HTML. */
+export async function fetchBottleMetadata(tokenURI: string): Promise<BottleMetadata> {
   try {
-    let data: RawBottleMetadata;
     if (tokenURI.startsWith('data:application/json;base64,')) {
-      const base64 = tokenURI.slice('data:application/json;base64,'.length);
-      const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
-      data = JSON.parse(new TextDecoder().decode(bytes));
-    } else {
-      const metadataUrl = ipfsToHttp(tokenURI);
-      if (!metadataUrl) return {};
-      const res = await axios.get(metadataUrl);
-      data = res.data;
+      const bytes = Uint8Array.from(atob(tokenURI.slice('data:application/json;base64,'.length)), c => c.charCodeAt(0));
+      return decodeMetadata(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)));
     }
-    const { name, description, message, image, animation_url } = data;
-    return {
-      name, description, message,
-      image: ipfsToHttp(image),
-      html: ipfsToHttp(animation_url),
-    };
+    const url = ipfsToHttp(tokenURI);
+    if (!url) return {};
+    return decodeMetadata((await axios.get(url, { timeout: 8000 })).data);
   } catch {
     return {};
   }
 }
 
-export async function fetchDriftingBottles(excludedSender?: string): Promise<BottleData[]> {
-  const res = await axios.post(SUBGRAPH_URL, { query: GET_BOTTLES_QUERY });
-  let bottles = (res.data?.data?.driftingBottles ?? []) as BottleGraphData[];
-
-  if (excludedSender) {
-    bottles = bottles.filter(b => b.sender?.toLowerCase() !== excludedSender.toLowerCase());
-  }
-
-  const shuffled = bottles.sort(() => 0.5 - Math.random()).slice(0, 3);
-  return Promise.all(shuffled.map(async (bottle) => ({
-    ...bottle,
-    metadata_url: ipfsToHttp(bottle.tokenURI),
-    ...(await fetchBottleMetadata(bottle.tokenURI ?? '')),
-  })));
+export async function queryGraph<T>(query: string, variables: Record<string, unknown>): Promise<T> {
+  const res = await axios.post(SUBGRAPH_URL, { query, variables }, { timeout: 5000 });
+  if (res.data?.errors?.length || !res.data?.data) throw new Error('イベント索引を利用できません');
+  return res.data.data as T;
 }
 
-export async function fetchUserClaimedBottles(userAddress: string): Promise<Bottle[]> {
-  const query = `
-    query {
-      bottleClaimeds(where: { claimer: "${userAddress.toLowerCase()}" }, orderBy: blockTimestamp, orderDirection: desc) {
-        tokenId
-        blockTimestamp
-      }
-      bottleMinteds {
-        tokenId
-        tokenURI
-      }
-    }`;
+async function graphCreators(ids: string[]): Promise<Map<string, string>> {
+  const data = await queryGraph<{ bottleMinteds: { tokenId: string; sender: string }[] }>(
+    'query($ids: [BigInt!]!) { bottleMinteds(first: 1000, where: { tokenId_in: $ids }) { tokenId sender } }', { ids },
+  );
+  if (!Array.isArray(data.bottleMinteds)) throw new Error('イベント索引の応答形式が不正です');
+  return new Map(data.bottleMinteds.filter(x => ids.includes(x.tokenId) && /^0x[a-fA-F0-9]{40}$/.test(x.sender)).map(x => [x.tokenId, x.sender]));
+}
 
-  const res = await axios.post(SUBGRAPH_URL, { query });
-  const { bottleClaimeds, bottleMinteds } = (res.data?.data ?? {
-    bottleClaimeds: [],
-    bottleMinteds: [],
-  }) as { bottleClaimeds: ClaimedGraphData[]; bottleMinteds: MintedGraphData[] };
+async function graphClaims(owner: string, ids: string[]): Promise<Map<string, number>> {
+  const data = await queryGraph<{ bottleClaimeds: { tokenId: string; blockTimestamp: string }[] }>(
+    'query($ids: [BigInt!]!, $owner: Bytes!) { bottleClaimeds(first: 1000, where: { tokenId_in: $ids, claimer: $owner }) { tokenId blockTimestamp } }',
+    { ids, owner: owner.toLowerCase() },
+  );
+  if (!Array.isArray(data.bottleClaimeds)) throw new Error('イベント索引の応答形式が不正です');
+  return new Map(data.bottleClaimeds.filter(x => ids.includes(x.tokenId) && Number.isSafeInteger(Number(x.blockTimestamp)) && Number(x.blockTimestamp) > 0).map(x => [x.tokenId, Number(x.blockTimestamp)]));
+}
 
-  return Promise.all(bottleClaimeds.map(async (claimed) => {
-    const minted = bottleMinteds.find((m) => m.tokenId === claimed.tokenId);
-    if (!minted) return null;
+async function safeMap<V>(load: () => Promise<Map<string, V>>): Promise<Map<string, V>> {
+  try { return await load(); } catch { return new Map(); }
+}
 
-    const metadata = await fetchBottleMetadata(minted.tokenURI);
+export async function fetchDriftingBottles(excludedSender?: string): Promise<BottleResult<BottleData>> {
+  const inv = await readOcean();
+  if (!inv.bottles.length) return { bottles: [], warning: null };
+  let creators = new Map<string, string>();
+  if (excludedSender) {
+    creators = await safeMap(() => graphCreators(inv.bottles.map(b => b.id)));
+    if (inv.bottles.some(b => !creators.has(b.id))) {
+      for (const [id, sender] of await safeMap(() => readRecentCreators(inv.blockNumber))) creators.set(id, sender);
+    }
+  }
+  const { eligible, unknown } = eligibleOcean(inv.bottles, creators, excludedSender);
+  const bottles = await Promise.all(shuffled(eligible).slice(0, 3).map(async bottle => ({
+    ...bottle, sender: creators.get(bottle.id), metadata_url: ipfsToHttp(bottle.tokenURI),
+    ...(await fetchBottleMetadata(bottle.tokenURI)),
+  })));
+  const warning = unknown ? '一部の小瓶は送り主を確認できないため表示していません。時間をおいて読み込み直してください。' : null;
+  return { bottles, warning };
+}
+
+export async function fetchUserClaimedBottles(userAddress: string): Promise<BottleResult<Bottle>> {
+  const inv = await readOwnedBottles(userAddress as Address);
+  if (!inv.bottles.length) return { bottles: [], warning: null };
+  const claims = await safeMap(() => graphClaims(userAddress, inv.bottles.map(b => b.id)));
+  if (inv.bottles.some(b => !claims.has(b.id))) {
+    for (const [id, time] of await safeMap(() => readRecentClaims(userAddress as Address, inv.blockNumber))) claims.set(id, time);
+  }
+  const sorted = [...inv.bottles].sort((a,b) => (claims.get(b.id) ?? 0) - (claims.get(a.id) ?? 0));
+  const bottles = await Promise.all(sorted.map(async item => {
+    const seconds = claims.get(item.id);
+    const date = seconds ? new Date(seconds * 1000) : null;
     return {
-      id: claimed.tokenId,
-      tokenId: claimed.tokenId,
-      tokenURI: minted.tokenURI,
-      ...metadata,
-      date: new Date(parseInt(claimed.blockTimestamp) * 1000).toLocaleDateString('ja-JP'),
-      status: '所有中',
-      timestamp: new Date(parseInt(claimed.blockTimestamp) * 1000).toLocaleString('ja-JP'),
+      ...item, tokenId: item.id, ...(await fetchBottleMetadata(item.tokenURI)),
+      date: date?.toLocaleDateString('ja-JP') ?? '', status: '所有中',
+      timestamp: date?.toLocaleString('ja-JP') ?? '取得日時未確認',
     };
-  })).then(bottles => bottles.filter((b): b is Bottle => !!b));
+  }));
+  return { bottles, warning: inv.bottles.some(b => !claims.has(b.id)) ? '所有者はチェーンで確認済みですが、一部の取得日時は確認できていません。' : null };
 }

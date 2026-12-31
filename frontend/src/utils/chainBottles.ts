@@ -1,0 +1,121 @@
+import { createPublicClient, fallback, http, parseAbi, parseAbiItem, type Address } from 'viem';
+import { polygon } from 'viem/chains';
+import { OCEAN_CONTRACT_ADDRESS } from '../constants/contracts';
+
+const ocean = OCEAN_CONTRACT_ADDRESS as Address;
+const registryAbi = parseAbi([
+  'function bottle() view returns (address)',
+  'function nextTokenId() view returns (uint256)',
+  'function balanceOf(address) view returns (uint256)',
+  'function ownerOf(uint256) view returns (address)',
+  'function tokenURI(uint256) view returns (string)',
+]);
+const mintedEvent = parseAbiItem('event BottleMinted(address indexed sender, uint256 indexed tokenId, string tokenURI)');
+const claimedEvent = parseAbiItem('event BottleClaimed(address indexed claimer, uint256 indexed tokenId)');
+const deploymentBlock = BigInt(90130496);
+const scanLimit = BigInt(1000);
+const historyWindow = BigInt(10000);
+
+// Public, independent endpoints: no private credentials or application server.
+// Use the chain for ownership, even if the optional event index is unavailable.
+export const polygonTransport = () => fallback([
+  http(process.env.NEXT_PUBLIC_POLYGON_RPC_URL || 'https://polygon-bor-rpc.publicnode.com', { timeout: 8000, retryCount: 0 }),
+  http('https://polygon.drpc.org', { timeout: 8000, retryCount: 0 }),
+], { retryCount: 0 });
+
+const client = createPublicClient({ chain: polygon, transport: polygonTransport() });
+
+export interface ChainBottle {
+  id: string;
+  tokenURI: string;
+}
+
+export interface ChainInventory {
+  bottles: ChainBottle[];
+  blockNumber: bigint;
+}
+
+export const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+export function shuffled<T>(values: readonly T[], random = Math.random): T[] {
+  const result = [...values];
+  for (let i = result.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [result[i], result[j]] = [result[j], result[i]];
+  }
+  return result;
+}
+
+/** The current owner is authoritative; claims/transfers can happen outside this UI. */
+export async function readOwnedBottles(owner: Address): Promise<ChainInventory> {
+  const blockNumber = await client.getBlockNumber();
+  const bottle = await client.readContract({ address: ocean, abi: registryAbi, functionName: 'bottle', blockNumber });
+  const expected = await client.readContract({ address: bottle, abi: registryAbi, functionName: 'balanceOf', args: [owner], blockNumber });
+  if (expected === BigInt(0)) return { bottles: [], blockNumber };
+  const count = await client.readContract({ address: bottle, abi: registryAbi, functionName: 'nextTokenId', blockNumber });
+  // The existing contract is not enumerable. Refuse an unbounded full-chain scan
+  // rather than silently throwing away older records.
+  if (count > scanLimit) throw new Error('小瓶の件数が多く、一覧を確認できません。イベント索引の復旧が必要です。');
+  const ids: bigint[] = [];
+  for (let start = BigInt(0); start < count; start += BigInt(50)) {
+    const length = Number(count - start > BigInt(50) ? BigInt(50) : count - start);
+    const batch = Array.from({ length }, (_, i) => start + BigInt(i));
+    const owners = await client.multicall({
+      blockNumber, allowFailure: false,
+      contracts: batch.map(id => ({ address: bottle, abi: registryAbi, functionName: 'ownerOf' as const, args: [id] as const })),
+    });
+    batch.forEach((id, i) => { if (sameAddress(owners[i] as string, owner)) ids.push(id); });
+    if (BigInt(ids.length) === expected) break;
+  }
+  if (BigInt(ids.length) !== expected) throw new Error('小瓶の所有情報を確認できません。読み込み直してください。');
+  const bottles: ChainBottle[] = [];
+  for (let i = 0; i < ids.length; i += 50) {
+    const batch = ids.slice(i, i + 50);
+    const uris = await client.multicall({
+      blockNumber, allowFailure: false,
+      contracts: batch.map(id => ({ address: bottle, abi: registryAbi, functionName: 'tokenURI' as const, args: [id] as const })),
+    });
+    bottles.push(...batch.map((id, j) => ({ id: id.toString(), tokenURI: uris[j] as string })));
+  }
+  return { bottles, blockNumber };
+}
+
+export const readOcean = () => readOwnedBottles(ocean);
+
+/** A bounded history fallback when the optional Graph index is unavailable.
+ *  Older logs may require a paid archive service: callers must not infer missing
+ *  events are evidence of someone else's authorship or an exact claim time.
+ */
+export async function readRecentCreators(blockNumber: bigint): Promise<Map<string, string>> {
+  const fromBlock = blockNumber > deploymentBlock + historyWindow ? blockNumber - historyWindow : deploymentBlock;
+  const logs = await client.getLogs({ address: ocean, event: mintedEvent, fromBlock, toBlock: blockNumber, strict: true });
+  return new Map(logs.map(log => [log.args.tokenId.toString(), log.args.sender]));
+}
+
+export async function readRecentClaims(owner: Address, blockNumber: bigint): Promise<Map<string, number>> {
+  const fromBlock = blockNumber > deploymentBlock + historyWindow ? blockNumber - historyWindow : deploymentBlock;
+  const logs = await client.getLogs({ address: ocean, event: claimedEvent, args: { claimer: owner }, fromBlock, toBlock: blockNumber, strict: true });
+  const timestamps = new Map<bigint, number>();
+  const result = new Map<string, number>();
+  for (const log of logs) {
+    if (log.blockNumber === null) continue;
+    if (!timestamps.has(log.blockNumber)) {
+      const block = await client.getBlock({ blockNumber: log.blockNumber });
+      timestamps.set(log.blockNumber, Number(block.timestamp));
+    }
+    result.set(log.args.tokenId.toString(), timestamps.get(log.blockNumber)!);
+  }
+  return result;
+}
+
+/** Unknown creators are not silently treated as someone else. */
+export function eligibleOcean(bottles: readonly ChainBottle[], creators: ReadonlyMap<string, string>, viewer?: string) {
+  if (!viewer) return { eligible: [...bottles], unknown: 0 };
+  let unknown = 0;
+  const eligible = bottles.filter(bottle => {
+    const creator = creators.get(bottle.id);
+    if (!creator) { unknown++; return false; }
+    return !sameAddress(creator, viewer);
+  });
+  return { eligible, unknown };
+}

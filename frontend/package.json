@@ -6,8 +6,9 @@
     "dev": "CHOKIDAR_USEPOLLING=true next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint",
-    "export": "next export"
+    "lint": "eslint src",
+    "test": "node tests/build-test-helpers.cjs && node --test tests/*.test.cjs",
+    "typecheck": "tsc --noEmit --incremental false"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.108.9",

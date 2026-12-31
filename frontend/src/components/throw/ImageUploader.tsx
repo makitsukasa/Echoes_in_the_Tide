@@ -9,7 +9,6 @@ interface ImageUploaderProps {
 }
 
 export const ImageUploader: React.FC<ImageUploaderProps> = ({
-  image,
   previewUrl,
   filebaseConfig,
   isLoading,

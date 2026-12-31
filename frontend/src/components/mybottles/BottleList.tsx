@@ -8,8 +8,6 @@ interface BottleListProps {
 }
 
 export const BottleList = ({ bottles, isConnected, isLoading, onBottleClick }: BottleListProps) => {
-  const basePath = process.env.NEXT_PUBLIC_BASE_PATH || '';
-
   if (isLoading) return <p className="text-center py-12 text-gray-500">読み込み中...</p>;
   if (!isConnected) return <p className="text-center py-12 text-gray-500">ウォレットを接続すると拾った小瓶を見られます</p>;
   if (bottles.length === 0) return <p className="text-center py-12 text-gray-500">まだ小瓶を拾っていません</p>;
@@ -17,23 +15,24 @@ export const BottleList = ({ bottles, isConnected, isLoading, onBottleClick }: B
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
       {bottles.map((bottle) => (
-        <div
+        <button
+          type="button"
           key={bottle.id}
-          className="bg-white rounded-lg shadow-md hover:shadow-lg cursor-pointer"
+          className="bg-white rounded-lg shadow-md hover:shadow-lg cursor-pointer text-left"
           onClick={() => onBottleClick(bottle)}
         >
-          <div className="aspect-w-16 aspect-h-9">
+          {bottle.image && <div className="aspect-w-16 aspect-h-9">
             <img
-              src={bottle.image || `${basePath}/bottle.webp`}
+              src={bottle.image}
               alt="小瓶"
               className="w-full h-48 object-cover"
             />
-          </div>
+          </div>}
           <div className="p-4">
-            <p className="text-gray-700 mb-2 line-clamp-3">{bottle.description}</p>
+            <p className="text-gray-700 mb-2 line-clamp-3">{bottle.description ? (Array.from(bottle.description).length > 80 ? Array.from(bottle.description).slice(0,80).join('') + '...' : bottle.description) : '内容未取得'}</p>
             <p className="text-sm text-gray-500">{bottle.timestamp}</p>
           </div>
-        </div>
+        </button>
       ))}
     </div>
   );
