@@ -1,11 +1,11 @@
 import axios from 'axios';
 import type { Address } from 'viem';
 import { BottleData, BottleMetadata, Bottle } from '../types/BottleType';
-import { eligibleOcean, readOcean, readOwnedBottles, readRecentClaims, readRecentCreators, shuffled } from './chainBottles';
+import { eligibleOcean, readOcean, readOwnedBottles, readRecentClaims, readRecentCreators, shuffled, type BottleContinuation } from './chainBottles';
 
 const SUBGRAPH_URL = process.env.NEXT_PUBLIC_SUBGRAPH_URL ?? 'https://api.studio.thegraph.com/query/109981/ocean/version/latest';
 
-export interface BottleResult<T> { bottles: T[]; warning: string | null }
+export interface BottleResult<T> { bottles: T[]; warning: string | null; continuation?: BottleContinuation }
 
 function ipfsToHttp(url: unknown): string | undefined {
   if (typeof url !== 'string') return undefined;
@@ -66,7 +66,14 @@ async function safeMap<V>(load: () => Promise<Map<string, V>>): Promise<Map<stri
 }
 
 export async function fetchDriftingBottles(excludedSender?: string): Promise<BottleResult<BottleData>> {
-  const inv = await readOcean();
+  const inv = await readOcean(excludedSender);
+  if (inv.source === 'indexless') {
+    const bottles = await Promise.all(inv.bottles.map(async item => ({
+      id: item.id, tokenURI: item.tokenURI, sender: item.creator,
+      metadata_url: ipfsToHttp(item.tokenURI), ...(await fetchBottleMetadata(item.tokenURI)),
+    })));
+    return { bottles, warning: inv.warning ?? null };
+  }
   if (!inv.bottles.length) return { bottles: [], warning: null };
   let creators = new Map<string, string>();
   if (excludedSender) {
@@ -84,11 +91,13 @@ export async function fetchDriftingBottles(excludedSender?: string): Promise<Bot
   return { bottles, warning };
 }
 
-export async function fetchUserClaimedBottles(userAddress: string): Promise<BottleResult<Bottle>> {
-  const inv = await readOwnedBottles(userAddress as Address);
+export async function fetchUserClaimedBottles(userAddress: string, continuation?: BottleContinuation): Promise<BottleResult<Bottle>> {
+  const inv = await readOwnedBottles(userAddress as Address, continuation);
   if (!inv.bottles.length) return { bottles: [], warning: null };
-  const claims = await safeMap(() => graphClaims(userAddress, inv.bottles.map(b => b.id)));
-  if (inv.bottles.some(b => !claims.has(b.id))) {
+  const claims = inv.source === 'indexless'
+    ? new Map(inv.bottles.filter(b => b.claimedAt && b.claimedAt > 0).map(b => [b.id, b.claimedAt!]))
+    : await safeMap(() => graphClaims(userAddress, inv.bottles.map(b => b.id)));
+  if (inv.source !== 'indexless' && inv.bottles.some(b => !claims.has(b.id))) {
     for (const [id, time] of await safeMap(() => readRecentClaims(userAddress as Address, inv.blockNumber))) claims.set(id, time);
   }
   const sorted = [...inv.bottles].sort((a,b) => (claims.get(b.id) ?? 0) - (claims.get(a.id) ?? 0));
@@ -98,8 +107,13 @@ export async function fetchUserClaimedBottles(userAddress: string): Promise<Bott
     return {
       ...item, tokenId: item.id, ...(await fetchBottleMetadata(item.tokenURI)),
       date: date?.toLocaleDateString('ja-JP') ?? '', status: '所有中',
-      timestamp: date?.toLocaleString('ja-JP') ?? '取得日時未確認',
+      timestamp: date?.toLocaleString('ja-JP') ?? '取得日時未確認', claimedAt: seconds,
     };
   }));
-  return { bottles, warning: inv.bottles.some(b => !claims.has(b.id)) ? '所有者はチェーンで確認済みですが、一部の取得日時は確認できていません。' : null };
+  return {
+    bottles, warning: inv.warning || (inv.bottles.some(b => !claims.has(b.id)) ? '所有者はチェーンで確認済みですが、一部の取得日時は確認できていません。' : null),
+    ...(inv.nextCursor !== undefined && inv.total !== undefined ? {
+      continuation: { cursor: inv.nextCursor.toString(), blockNumber: inv.blockNumber.toString(), total: inv.total.toString() },
+    } : {}),
+  };
 }

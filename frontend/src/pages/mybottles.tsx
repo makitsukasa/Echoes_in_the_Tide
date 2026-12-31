@@ -12,7 +12,7 @@ export default function MyBottles() {
   const {
     isConnected,
     isLoading,
-    error, warning, reload,
+    error, warning, reload, remaining, isLoadingMore, loadMore,
     bottles,
     selectedBottle,
     setSelectedBottle,
@@ -32,6 +32,10 @@ export default function MyBottles() {
           isLoading={isLoading}
           onBottleClick={setSelectedBottle}
         />
+        {remaining && <div className="text-center mt-6">
+          <p className="text-sm text-gray-600 mb-2">{bottles.length} / {remaining} 件を表示中（読み込み開始時点・日付順）</p>
+          <button onClick={loadMore} disabled={isLoadingMore} className="btn-blue">{isLoadingMore ? '読み込み中…' : 'もっと読む'}</button>
+        </div>}
         </>}
         {selectedBottle && (
           <BottleModal

@@ -1,5 +1,7 @@
 # Echoes in the Tide — 完成に向けた確認表
 
+> 追補: 新契約の実装・ローカル受け入れ試験は [V2の移行手順と検証](indexless-v2.md) を参照。この文書は現行契約維持版の確認表であり、現行アドレスは変えていない。
+
 ## 現行コントラクトを維持する候補版
 
 - Polygon mainnet 上の既存 Ocean に対する読み取り、mintAndAssign、claim を維持。

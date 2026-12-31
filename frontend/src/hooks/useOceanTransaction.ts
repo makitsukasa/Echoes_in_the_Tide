@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useAccount, usePublicClient, useWriteContract } from 'wagmi';
 import { polygon } from 'viem/chains';
 import { toast } from 'sonner';
-import { OCEAN_ABI, OCEAN_CONTRACT_ADDRESS } from '../constants/contracts';
+import { OCEAN_ABI, OCEAN_CONTRACT_ADDRESS, OCEAN_CONTRACT_VERSION } from '../constants/contracts';
+import { assertIndexlessContract } from '../utils/indexlessBottles';
 import { wagmiConfig } from '../utils/wagmi';
 import type { Hash } from 'viem';
 
@@ -11,7 +12,7 @@ import type { Hash } from 'viem';
 // a new send. No wallet key or message content is persisted.
 const pendingEvent = 'echoes-pending-transaction';
 const pending = new Map<string, Hash>();
-const storageKey = (address: string) => 'echoes-pending-' + polygon.id + '-' + address.toLowerCase();
+const storageKey = (address: string) => 'echoes-pending-' + polygon.id + '-' + (OCEAN_CONTRACT_VERSION === 2 ? OCEAN_CONTRACT_ADDRESS.toLowerCase() + '-' : '') + address.toLowerCase();
 const readPending = (address?: string): Hash | null => {
   if (!address || typeof window === 'undefined') return null;
   const key = storageKey(address);
@@ -74,6 +75,7 @@ export function useOceanTransaction() {
     let hash: Hash | undefined;
     let replaced = false;
     try {
+      if (OCEAN_CONTRACT_VERSION === 2) await assertIndexlessContract(client, OCEAN_CONTRACT_ADDRESS as `0x${string}`);
       const args = { address: OCEAN_CONTRACT_ADDRESS as `0x${string}`, abi: OCEAN_ABI, chainId: polygon.id, account: address } as const;
       hash = action.type === 'mint'
         ? await writeContractAsync({ ...args, functionName: 'mintAndAssign', args: [action.uri] })
@@ -96,8 +98,10 @@ export function useOceanTransaction() {
       const msg = err instanceof Error ? err.message.toLowerCase() : '';
       if (hash) {
         toast.error('取引の送信後、結果を確認できませんでした。再送せずウォレットで確認してください。');
-      } else if (msg.includes('not drifting in the ocean')) {
+      } else if ((msg.includes('not drifting in the ocean') || msg.includes('notdrifting'))) {
         toast.error('すでに誰かに拾われました');
+      } else if (msg.includes('ownbottle')) {
+        toast.error('自分が流した小瓶は拾えません');
       } else if (msg.includes('user rejected') || msg.includes('user denied') || msg.includes('replaced or cancelled')) {
         toast.error('トランザクションは実行されませんでした');
       } else {

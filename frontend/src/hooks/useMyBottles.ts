@@ -4,7 +4,7 @@ import { useAccount } from 'wagmi';
 import { Bottle } from '../types/BottleType';
 
 export const useMyBottles = () => {
-  const { userBottles, userAddress, userLoading, userError, userWarning, fetchUserBottles } = useBottleStore();
+  const { userBottles, userAddress, userLoading, userError, userWarning, userContinuation, userMoreLoading, fetchUserBottles, fetchMoreUserBottles } = useBottleStore();
   const { isConnected, address } = useAccount();
   const [selection, setSelection] = useState<{ id: string; viewer: string } | null>(null);
   useEffect(() => {
@@ -17,6 +17,9 @@ export const useMyBottles = () => {
     isConnected, isLoading: isConnected && (!current || userLoading), error: current ? userError : null,
     warning: current ? userWarning : null, bottles: current ? userBottles : [],
     selectedBottle: current ? selectedBottle : null, setSelectedBottle,
+    remaining: current && userContinuation ? userContinuation.total : null,
+    isLoadingMore: current && userMoreLoading,
+    loadMore: () => { if (current) void fetchMoreUserBottles(); },
     reload: () => { setSelectedBottle(null); void fetchUserBottles(isConnected ? address : undefined); },
   };
 };

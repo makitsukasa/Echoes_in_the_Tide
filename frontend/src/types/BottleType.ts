@@ -58,4 +58,5 @@ export interface Bottle {
   date: string;
   status: string;
   timestamp: string;
+  claimedAt?: number;
 }

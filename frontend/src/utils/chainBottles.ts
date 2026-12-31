@@ -1,6 +1,7 @@
 import { createPublicClient, fallback, http, parseAbi, parseAbiItem, type Address } from 'viem';
 import { polygon } from 'viem/chains';
-import { OCEAN_CONTRACT_ADDRESS } from '../constants/contracts';
+import { OCEAN_CONTRACT_ADDRESS, OCEAN_CONTRACT_VERSION } from '../constants/contracts';
+import { readIndexlessOcean, readIndexlessOwned } from './indexlessBottles';
 
 const ocean = OCEAN_CONTRACT_ADDRESS as Address;
 const registryAbi = parseAbi([
@@ -18,21 +19,33 @@ const historyWindow = BigInt(10000);
 
 // Public, independent endpoints: no private credentials or application server.
 // Use the chain for ownership, even if the optional event index is unavailable.
-export const polygonTransport = () => fallback([
-  http(process.env.NEXT_PUBLIC_POLYGON_RPC_URL || 'https://polygon-bor-rpc.publicnode.com', { timeout: 8000, retryCount: 0 }),
-  http('https://polygon.drpc.org', { timeout: 8000, retryCount: 0 }),
-], { retryCount: 0 });
+export const polygonTransport = () => {
+  const configured = process.env.NEXT_PUBLIC_POLYGON_RPC_URL;
+  // Explicit RPC override is isolated (e.g. a local Anvil integration test).
+  // It must never fall through to a live network.
+  if (configured) return http(configured, { timeout: 8000, retryCount: 0 });
+  return fallback([
+    http('https://polygon-bor-rpc.publicnode.com', { timeout: 8000, retryCount: 0 }),
+    http('https://polygon.drpc.org', { timeout: 8000, retryCount: 0 }),
+  ], { retryCount: 0 });
+};
 
-const client = createPublicClient({ chain: polygon, transport: polygonTransport() });
+const client = createPublicClient({ chain: polygon, transport: polygonTransport(), cacheTime: 0 });
 
 export interface ChainBottle {
   id: string;
   tokenURI: string;
+  creator?: string;
+  claimedAt?: number;
 }
 
 export interface ChainInventory {
   bottles: ChainBottle[];
   blockNumber: bigint;
+  source?: 'indexless';
+  warning?: string | null;
+  nextCursor?: bigint;
+  total?: bigint;
 }
 
 export const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -47,7 +60,15 @@ export function shuffled<T>(values: readonly T[], random = Math.random): T[] {
 }
 
 /** The current owner is authoritative; claims/transfers can happen outside this UI. */
-export async function readOwnedBottles(owner: Address): Promise<ChainInventory> {
+export interface BottleContinuation { cursor: string; blockNumber: string; total: string }
+export async function readOwnedBottles(owner: Address, continuation?: BottleContinuation): Promise<ChainInventory> {
+  if (OCEAN_CONTRACT_VERSION === 2) return readIndexlessOwned(
+    client, ocean, owner,
+    continuation ? BigInt(continuation.cursor) : undefined,
+    continuation ? BigInt(continuation.blockNumber) : undefined,
+    continuation ? BigInt(continuation.total) : undefined,
+  );
+  if (continuation) throw new Error('旧契約では続きのページ取得は利用できません');
   const blockNumber = await client.getBlockNumber();
   const bottle = await client.readContract({ address: ocean, abi: registryAbi, functionName: 'bottle', blockNumber });
   const expected = await client.readContract({ address: bottle, abi: registryAbi, functionName: 'balanceOf', args: [owner], blockNumber });
@@ -80,7 +101,9 @@ export async function readOwnedBottles(owner: Address): Promise<ChainInventory> 
   return { bottles, blockNumber };
 }
 
-export const readOcean = () => readOwnedBottles(ocean);
+export const readOcean = (viewer?: string): Promise<ChainInventory> => OCEAN_CONTRACT_VERSION === 2
+  ? readIndexlessOcean(client, ocean, viewer as Address | undefined)
+  : readOwnedBottles(ocean);
 
 /** A bounded history fallback when the optional Graph index is unavailable.
  *  Older logs may require a paid archive service: callers must not infer missing

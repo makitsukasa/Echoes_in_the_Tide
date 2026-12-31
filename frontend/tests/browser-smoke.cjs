@@ -8,12 +8,16 @@ const http = require('node:http');
 const path = require('node:path');
 const { parseAbi, decodeFunctionData, encodeFunctionResult } = require('viem');
 const base = '/Echoes_in_the_Tide';
-const ocean = '0x8A8fBCf8134fc217314e251700636d09855c5700';
+const v2 = process.env.ECHOES_BROWSER_V2_TEST === '1';
+const ocean = v2 ? '0x000000000000000000000000000000000000ee11' : '0x8A8fBCf8134fc217314e251700636d09855c5700';
 const registry = '0x2704F5E809F29664D071432474e864fA270BC484';
 const abi = parseAbi([
   'function bottle() view returns(address)', 'function nextTokenId() view returns(uint256)',
   'function balanceOf(address) view returns(uint256)', 'function ownerOf(uint256) view returns(address)',
-  'function tokenURI(uint256) view returns(string)'
+  'function tokenURI(uint256) view returns(string)',
+  'function version() view returns(uint256)',
+  'function eligibleDriftingCount(address) view returns(uint256)',
+  'function ownedAtIndices(address,uint256[]) view returns ((uint256 tokenId,address creator,uint256 claimedAt,string tokenURI)[] items)'
 ]);
 const multiAbi = parseAbi(['function aggregate3((address target,bool allowFailure,bytes callData)[] calls) payable returns((bool success,bytes returnData)[])']);
 let mode = 'empty';
@@ -23,7 +27,10 @@ const knownMimes = {'.html':'text/html', '.js':'application/javascript', '.json'
 
 function doCall(data) {
   const {functionName}=decodeFunctionData({abi,data});
-  const result=functionName==='bottle'?registry:functionName==='balanceOf'?(mode==='bottles'?1n:0n):functionName==='nextTokenId'?1n:functionName==='ownerOf'?ocean:uri;
+  const result=functionName==='version'?2n:
+    functionName==='eligibleDriftingCount'?(mode==='bottles'?1n:0n):
+    functionName==='ownedAtIndices'?[{tokenId:0n,creator:'0x00000000000000000000000000000000000000aa',claimedAt:0n,tokenURI:uri}]:
+    functionName==='bottle'?registry:functionName==='balanceOf'?(mode==='bottles'?1n:0n):functionName==='nextTokenId'?1n:functionName==='ownerOf'?ocean:uri;
   return encodeFunctionResult({abi,functionName,result});
 }
 
@@ -93,6 +100,6 @@ function rpc(input) {
     await page.goto(site+'/setting');
     await page.getByText('設定を保存するにはウォレットを接続してください。',{exact:false}).waitFor();
     assert.deepEqual(errors,[]);
-    console.log('PASS mobile static UI: real empty / failure / recovery / UTF-8 modal / unauthenticated controls / four routes');
+    console.log('PASS '+(v2?'V2':'V1')+' mobile static UI: empty / failure / recovery / UTF-8 modal / unauthenticated controls / four routes');
   } finally {if(browser) await browser.close();await new Promise(resolve=>server.close(resolve));}
 })().catch(err=>{console.error(err);process.exitCode=1});

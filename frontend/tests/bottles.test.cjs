@@ -54,3 +54,21 @@ test('Filebase AES-GCM roundtrip; no plaintext or signature is persisted; wrong 
   await assert.rejects(decryptConfig({...record,ciphertext:Buffer.from('bad').toString('base64')},addr,sig));
   assert.notEqual(record.iv,(await encryptConfig(cfg,addr,sig)).iv);
 });
+
+const { uniformBelow, createIndexSampler } = require('../.test-build/utils/indexlessBottles.js');
+test('indexless draw samples unique owner indices including very large counts', () => {
+  const total = 2n ** 80n;
+  const allLast = createIndexSampler(total, n => n - 1n);
+  assert.deepEqual(allLast.take(3), [total-1n,total-2n,total-3n]);
+  const chooseFirst = createIndexSampler(5n, () => 0n);
+  const first = chooseFirst.take(2);
+  const second = chooseFirst.take(5);
+  assert.equal(new Set([...first,...second]).size,5);
+  assert.equal(chooseFirst.remaining,0n);
+});
+test('uniform rank rejection avoids modulo bias and does not use an external service', () => {
+  let calls=0;
+  const output=uniformBelow(3n, bytes=> { bytes[0] = ++calls === 1 ? 3 : 2; return bytes; });
+  assert.equal(output,2n);
+  assert.equal(calls,2);
+});
