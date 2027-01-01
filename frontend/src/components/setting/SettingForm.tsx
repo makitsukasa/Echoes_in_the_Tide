@@ -1,25 +1,35 @@
+import { useState } from 'react';
 import { useSettingForm } from '../../hooks/useSettingForm';
 
 export default function SettingForm() {
   const { apiKey, isConnected, isSaving, hasStored, isUnlocked, handleChange, handleSubmit, handleClear, handleUnlock } = useSettingForm();
-  if (!isConnected) return <p className="text-center py-4 text-gray-600">設定を保存するにはウォレットを接続してください。テキストだけの投稿にFilebase設定は不要です。</p>;
+  const [editing, setEditing] = useState(false);
+  if (!isConnected) return <p className="text-center py-4 text-gray-600">画像投稿を設定するにはウォレットを接続してください。</p>;
+  const showForm = !hasStored || editing;
   return (
-    <form onSubmit={handleSubmit} className="bg-white rounded-lg shadow-md p-6 space-y-6">
-      <div>
-        <label htmlFor="filebaseApiKey" className="block text-sm font-medium text-gray-700 mb-2">Filebase IPFS RPC API Key</label>
-        <input type="password" id="filebaseApiKey" autoComplete="off"
-          className="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm"
-          placeholder={hasStored ? '保存済み（更新する場合のみ入力）' : 'API Keyを入力してください'}
-          value={apiKey} onChange={handleChange} disabled={isSaving} />
-        <p className="mt-2 text-sm text-gray-500">画像投稿用の設定です。</p>
-        <p role="status" className="text-sm mt-3 text-gray-700">{isUnlocked ? 'このセッションで画像投稿を利用できます。' : hasStored ? '保存済み。画像投稿を有効にしてください（手数料なし）。' : 'このウォレットの設定は未登録です。'}</p>
-        <p className="mt-3 text-sm text-gray-600">旧方式で登録していた方は、Filebase側で古いキーを無効にして新しいキーを登録してください。</p>
-      </div>
-      <div className="flex flex-wrap justify-end gap-3">
-        <button type="button" onClick={handleClear} disabled={isSaving} className="btn-red">設定を削除</button>
-        {hasStored && !isUnlocked && <button type="button" onClick={handleUnlock} disabled={isSaving} className="btn-blue">画像投稿を有効にする</button>}
-        <button type="submit" disabled={isSaving || !apiKey.trim()} className="btn-blue">{isSaving ? '処理中…' : '保存'}</button>
-      </div>
-    </form>
+    <div className="bg-white rounded-lg shadow-md p-6 space-y-4">
+      {!showForm ? (
+        <>
+          <p role="status" className="text-sm text-gray-700">{isUnlocked ? '画像投稿を利用できます。' : '画像投稿の設定は保存済みです。'}</p>
+          {!isUnlocked && <button type="button" onClick={handleUnlock} disabled={isSaving} className="btn-blue">画像投稿を有効にする</button>}
+          <button type="button" onClick={()=>setEditing(true)} disabled={isSaving} className="block text-sm underline text-gray-600">設定を変更</button>
+        </>
+      ) : (
+        <form onSubmit={async e=>{if (await handleSubmit(e)) setEditing(false);}} className="space-y-4">
+          <div>
+            <label htmlFor="filebaseApiKey" className="block text-sm font-medium text-gray-700 mb-2">Filebase IPFS RPC API Key</label>
+            <input type="password" id="filebaseApiKey" autoComplete="off"
+              className="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm"
+              placeholder="API Keyを入力してください"
+              value={apiKey} onChange={handleChange} disabled={isSaving} />
+          </div>
+          <div className="flex flex-wrap justify-end gap-3">
+            {hasStored && <button type="button" onClick={()=>{setEditing(false);}} disabled={isSaving} className="text-sm text-gray-600">キャンセル</button>}
+            {hasStored && <button type="button" onClick={()=>{handleClear();setEditing(false);}} disabled={isSaving} className="btn-red">設定を削除</button>}
+            <button type="submit" disabled={isSaving || !apiKey.trim()} className="btn-blue">{isSaving ? '処理中…' : hasStored ? '設定を更新' : '画像投稿を設定'}</button>
+          </div>
+        </form>
+      )}
+    </div>
   );
 }

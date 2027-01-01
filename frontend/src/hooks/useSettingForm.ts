@@ -16,16 +16,18 @@ export const useSettingForm = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isConnected || !walletClient?.account || !address) { toast.error('ウォレットを接続してください'); return; }
-    if (!apiKey.trim()) { toast.error('APIキーを入力してください'); return; }
+    if (!isConnected || !walletClient?.account || !address) { toast.error('ウォレットを接続してください'); return false; }
+    if (!apiKey.trim()) { toast.error('APIキーを入力してください'); return false; }
     setIsSaving(true);
     try {
       setWallet(address);
       await save({ apiKey: apiKey.trim() }, walletClient, walletClient.account);
       setDraft({ value: '' });
-      toast.success('設定を保存しました');
+      toast.success('画像投稿を利用できます。');
+      return true;
     } catch {
       toast.error('設定を保存できませんでした');
+      return false;
     } finally { setIsSaving(false); }
   };
   const handleUnlock = async () => {
@@ -34,7 +36,7 @@ export const useSettingForm = () => {
     try {
       setWallet(address);
       await unlock(walletClient, walletClient.account);
-      toast.success('画像投稿の設定を開きました');
+      toast.success('画像投稿を利用できます。');
     } catch {
       toast.error('設定を開けませんでした。署名できるウォレットで再試行するか、新しいキーを登録してください');
     } finally { setIsSaving(false); }

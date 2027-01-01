@@ -16,12 +16,13 @@ async function freePort(){const s=httpServer.createServer();await new Promise(r=
     const client=createPublicClient({chain:polygonAmoy,transport:http(endpoint,{retryCount:0,timeout:1500}),cacheTime:0});
     let ready=false;for(let i=0;i<40;i++){try{ready=await client.getChainId()===80002;if(ready)break;}catch{}await sleep(100);}assert.ok(ready);
     for(const account of [alice,deployer])await client.request({method:'anvil_setBalance',params:[account,'0x56BC75E2D63100000']});
-    const a=require('../..'+ '/contracts/out/OceanV3.sol/OceanV3.json'),b=require('../../contracts/out/BottleV2.sol/BottleV2.json');
+    const v4=process.env.ECHOES_LOCAL_V4==='1', contractName=v4?'OceanV4':'OceanV3';
+    const a=require('../../contracts/out/'+contractName+'.sol/'+contractName+'.json'),b=require('../../contracts/out/BottleV2.sol/BottleV2.json');
     const wallet=createWalletClient({account:deployer,chain:polygonAmoy,transport:http(endpoint)});
     const deployed=await client.waitForTransactionReceipt({hash:await wallet.deployContract({abi:a.abi,bytecode:a.bytecode.object})});
     const ocean=deployed.contractAddress;assert.ok(ocean);
     // Build the actual application for the isolated contract, not a mocked UI.
-    const build=spawn('npm',['run','build','--','--webpack'],{env:{...process.env,NEXT_PUBLIC_BASE_PATH:base,NEXT_PUBLIC_ECHOES_NETWORK:'amoy',NEXT_PUBLIC_AMOY_OCEAN_V2_ADDRESS:'',NEXT_PUBLIC_AMOY_OCEAN_V3_ADDRESS:ocean,NEXT_PUBLIC_AMOY_RPC_URL:endpoint},stdio:'ignore'});
+    const build=spawn('npm',['run','build','--','--webpack'],{env:{...process.env,NEXT_PUBLIC_BASE_PATH:base,NEXT_PUBLIC_ECHOES_NETWORK:'amoy',NEXT_PUBLIC_AMOY_OCEAN_V2_ADDRESS:'',NEXT_PUBLIC_AMOY_OCEAN_V3_ADDRESS:v4?'':ocean,NEXT_PUBLIC_AMOY_OCEAN_V4_ADDRESS:v4?ocean:'',NEXT_PUBLIC_AMOY_RPC_URL:endpoint},stdio:'ignore'});
     assert.equal(await new Promise((resolve,reject)=>{build.on('exit',resolve);build.on('error',reject);}),0,'static build failed');
     const root=path.resolve('out');
     server=httpServer.createServer((req,res)=>{let rel=new URL(req.url,'http://localhost').pathname.slice(base.length);let target=path.resolve(root,'.'+rel);
@@ -66,6 +67,6 @@ async function freePort(){const s=httpServer.createServer();await new Promise(r=
     await page.goto(site+'/mybottles');await page.getByText('海が紡いだ小瓶（創作）',{exact:true}).waitFor({timeout:20000});
     await page.getByRole('button').filter({hasText:'海が紡いだ小瓶（創作）'}).click();
     await page.getByRole('dialog',{name:'海が紡いだ小瓶'}).getByText(preview,{exact:true}).waitFor();
-    console.log('PASS local real browser: connect, preview, click pickup, chain ownership, owned list, exact text');
+    console.log('PASS '+contractName+' local real browser: connect, preview, click pickup, chain ownership, owned list, exact text');
   }finally{if(browser)await browser.close();if(server)await new Promise(r=>server.close(r));evm.kill();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

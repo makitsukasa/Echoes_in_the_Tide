@@ -47,3 +47,11 @@ test('production can select exactly the tested image path without enabling Amoy'
     const r=child(vars,script);assert.equal(r.status,0,r.stderr);assert.deepEqual(JSON.parse(r.stdout),expected);
   }
 });
+
+test('V4 requires explicit address and exact version, without altering V3 selection',()=>{
+  assert.deepEqual(read({NEXT_PUBLIC_ECHOES_NETWORK:'amoy',NEXT_PUBLIC_AMOY_OCEAN_V4_ADDRESS:fixture}),{id:80002,explorer:'https://amoy.polygonscan.com',version:4,address:fixture});
+  assert.equal(read({NEXT_PUBLIC_AMOY_OCEAN_V4_ADDRESS:fixture}).version,1);
+  assert.notEqual(child({NEXT_PUBLIC_ECHOES_NETWORK:'amoy',NEXT_PUBLIC_AMOY_OCEAN_V3_ADDRESS:fixture,NEXT_PUBLIC_AMOY_OCEAN_V4_ADDRESS:fixture},'require("./constants/contracts")').status,0);
+  const r=child({NEXT_PUBLIC_ECHOES_NETWORK:'amoy',NEXT_PUBLIC_AMOY_OCEAN_V4_ADDRESS:fixture},`const assert=require('node:assert/strict');const {assertIndexlessContract}=require('./utils/indexlessBottles');(async()=>{let version=3n;const rpc={getChainId:async()=>80002,readContract:async()=>version};await assert.rejects(assertIndexlessContract(rpc,'${fixture}'),/V4/);version=4n;await assertIndexlessContract(rpc,'${fixture}');})().catch(e=>{console.error(e);process.exitCode=1;});`);
+  assert.equal(r.status,0,r.stderr);
+});

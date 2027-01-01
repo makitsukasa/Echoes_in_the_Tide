@@ -9,7 +9,8 @@
     "lint": "eslint src",
     "test": "node tests/build-test-helpers.cjs && node --test tests/*.test.cjs",
     "typecheck": "tsc --noEmit --incremental false",
-    "test:local-chain": "node tests/build-test-helpers.cjs && node tests/local-chain.cjs"
+    "test:local-chain": "node tests/build-test-helpers.cjs && node tests/local-chain.cjs",
+    "test:natural-local": "node tests/build-test-helpers.cjs && node tests/natural-local-chain.cjs"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.108.9",
