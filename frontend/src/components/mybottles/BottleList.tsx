@@ -1,3 +1,4 @@
+import BottleImage from '../common/BottleImage';
 import { Bottle } from '../../types/BottleType';
 
 interface BottleListProps {
@@ -22,7 +23,7 @@ export const BottleList = ({ bottles, isConnected, isLoading, onBottleClick }: B
           onClick={() => onBottleClick(bottle)}
         >
           {bottle.image && <div className="aspect-w-16 aspect-h-9">
-            <img
+            <BottleImage key={bottle.image}
               src={bottle.image}
               alt="小瓶"
               className="w-full h-48 object-cover"

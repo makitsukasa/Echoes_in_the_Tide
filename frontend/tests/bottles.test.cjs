@@ -72,3 +72,23 @@ test('uniform rank rejection avoids modulo bias and does not use an external ser
   assert.equal(output,2n);
   assert.equal(calls,2);
 });
+
+const { gatewayCandidates } = require('../.test-build/utils/ipfsGateways.js');
+test('metadata falls back to another public IPFS gateway after 429; HTTPS remains scoped', async () => {
+  const original = axios.get; const calls = [];
+  try {
+    axios.get = async (url) => {
+      calls.push(url);
+      if (calls.length === 1) throw Error('429');
+      return {data:{description:'画像投稿の試験',image:'ipfs://fixture-image'}};
+    };
+    const m=await fetchBottleMetadata('ipfs://fixture-meta');
+    assert.equal(m.description,'画像投稿の試験');
+    assert.deepEqual(calls,['https://ipfs.io/ipfs/fixture-meta','https://ipfs.filebase.io/ipfs/fixture-meta']);
+    assert.deepEqual(gatewayCandidates(m.image),['https://ipfs.io/ipfs/fixture-image','https://ipfs.filebase.io/ipfs/fixture-image','https://gateway.pinata.cloud/ipfs/fixture-image']);
+    assert.deepEqual(gatewayCandidates('https://other.example/image.png'),['https://other.example/image.png']);
+    assert.deepEqual(gatewayCandidates('javascript:alert(1)'),[]);
+    assert.deepEqual(gatewayCandidates('ipfs://../bad'),[]);
+    assert.deepEqual(gatewayCandidates('https://user:password@other.example/image.png'),[]);
+  } finally { axios.get=original; }
+});

@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { gatewayCandidates } from './ipfsGateways';
 import type { Address } from 'viem';
 import { BottleData, BottleMetadata, Bottle } from '../types/BottleType';
 import { eligibleOcean, readOcean, readOwnedBottles, readRecentClaims, readRecentCreators, shuffled, type BottleContinuation } from './chainBottles';
@@ -8,9 +9,7 @@ const SUBGRAPH_URL = process.env.NEXT_PUBLIC_SUBGRAPH_URL ?? 'https://api.studio
 export interface BottleResult<T> { bottles: T[]; warning: string | null; continuation?: BottleContinuation }
 
 function ipfsToHttp(url: unknown): string | undefined {
-  if (typeof url !== 'string') return undefined;
-  const resolved = url.replace(/^ipfs:\/\//, 'https://ipfs.io/ipfs/');
-  try { return new URL(resolved).protocol === 'https:' ? resolved : undefined; } catch { return undefined; }
+  return gatewayCandidates(url)[0];
 }
 
 export function decodeMetadata(data: unknown): BottleMetadata {
@@ -30,9 +29,13 @@ export async function fetchBottleMetadata(tokenURI: string): Promise<BottleMetad
       const bytes = Uint8Array.from(atob(tokenURI.slice('data:application/json;base64,'.length)), c => c.charCodeAt(0));
       return decodeMetadata(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)));
     }
-    const url = ipfsToHttp(tokenURI);
-    if (!url) return {};
-    return decodeMetadata((await axios.get(url, { timeout: 8000 })).data);
+    for (const url of gatewayCandidates(tokenURI)) {
+      try {
+        const metadata = decodeMetadata((await axios.get(url, { timeout: 8000 })).data);
+        if (metadata.description || metadata.name || metadata.image) return metadata;
+      } catch { /* a public gateway may be unavailable; try the next */ }
+    }
+    return {};
   } catch {
     return {};
   }

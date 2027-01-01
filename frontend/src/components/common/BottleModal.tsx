@@ -1,3 +1,4 @@
+import BottleImage from './BottleImage';
 import { MouseEvent } from 'react';
 import { ECHOES_CHAIN_LABEL } from '../../constants/network';
 import { Bottle } from '../../types/BottleType';
@@ -34,7 +35,7 @@ export default function BottleModal({ bottle, sampleMessage, generatedPreview = 
         {generatedPreview ? <p className="text-sm text-gray-600 mb-3">自動生成のメッセージです。拾うとウォレットに記録されます（ガス代が必要です）。</p> : sampleMessage && <p className="text-sm text-gray-600 mb-3">見本・実際の海の小瓶ではありません</p>}
         <p className="text-gray-700 mb-4 whitespace-pre-wrap break-words">{sampleMessage || bottle?.description || "メッセージの内容を取得できませんでした。"}</p>
         {bottle?.image ? (
-          <img
+          <BottleImage key={bottle.image}
             src={bottle.image}
             alt="小瓶の中身"
             className="w-full h-48 object-contain rounded-lg"
