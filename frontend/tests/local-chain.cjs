@@ -6,7 +6,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const { createPublicClient, createWalletClient, http } = require('viem');
-const { polygon } = require('viem/chains');
+const { polygon, polygonAmoy } = require('viem/chains');
+const amoy = process.env.ECHOES_TEST_AMOY === '1';
+const chain = amoy ? polygonAmoy : polygon;
 const axios = require('axios').default;
 
 const deployer = '0x00000000000000000000000000000000000000d1';
@@ -32,16 +34,16 @@ async function availablePort() {
   const endpoint = 'http://127.0.0.1:'+port;
   // Chain ID deliberately matches the existing frontend's Polygon chain adapter,
   // but binds only to loopback. No wallet private keys are generated or used.
-  const evm = spawn(process.env.ANVIL_BIN || 'anvil',['--host','127.0.0.1','--port',String(port),'--chain-id','137','--accounts','0','--auto-impersonate'],{stdio:'ignore'});
+  const evm = spawn(process.env.ANVIL_BIN || 'anvil',['--host','127.0.0.1','--port',String(port),'--chain-id',String(chain.id),'--accounts','0','--auto-impersonate'],{stdio:'ignore'});
   let spawnError;
   evm.on('error',err=>{spawnError=err});
   try {
-    const client = createPublicClient({chain:polygon,transport:http(endpoint,{retryCount:0,timeout:2000}),cacheTime:0});
+    const client = createPublicClient({chain,transport:http(endpoint,{retryCount:0,timeout:2000}),cacheTime:0});
     let ready=false;
     for (let i=0;i<50;i++) {
       if (spawnError) throw spawnError;
       if (evm.exitCode!==null) throw Error('local Anvil exited');
-      try { ready=await client.getChainId()===137; if(ready) break; } catch {}
+      try { ready=await client.getChainId()===chain.id; if(ready) break; } catch {}
       await pause(100);
     }
     assert.ok(ready,'Anvil not ready');
@@ -50,7 +52,7 @@ async function availablePort() {
     for (const account of [deployer,alice,bob,carol]) {
       await client.request({method:'anvil_setBalance',params:[account,'0x56BC75E2D63100000']});
     }
-    const wallet=account=>createWalletClient({account,chain:polygon,transport:http(endpoint,{retryCount:0,timeout:5000})});
+    const wallet=account=>createWalletClient({account,chain,transport:http(endpoint,{retryCount:0,timeout:5000})});
     const deployHash=await wallet(deployer).deployContract({abi:oceanArtifact.abi,bytecode:oceanArtifact.bytecode.object});
     const deployed=await client.waitForTransactionReceipt({hash:deployHash,confirmations:1});
     assert.equal(deployed.status,'success');
@@ -60,8 +62,14 @@ async function availablePort() {
 
     // Configure only the newly started local instance; import application
     // readers after these env vars so they cannot use a live RPC.
-    process.env.NEXT_PUBLIC_OCEAN_V2_ADDRESS=ocean;
-    process.env.NEXT_PUBLIC_POLYGON_RPC_URL=endpoint;
+    process.env.NEXT_PUBLIC_ECHOES_NETWORK=amoy?'amoy':'mainnet';
+    if (amoy) {
+      process.env.NEXT_PUBLIC_AMOY_OCEAN_V2_ADDRESS=ocean;
+      process.env.NEXT_PUBLIC_AMOY_RPC_URL=endpoint;
+    } else {
+      process.env.NEXT_PUBLIC_OCEAN_V2_ADDRESS=ocean;
+      process.env.NEXT_PUBLIC_POLYGON_RPC_URL=endpoint;
+    }
     const { OCEAN_CONTRACT_ADDRESS, OCEAN_CONTRACT_VERSION, LEGACY_OCEAN_CONTRACT_ADDRESS }=require('../.test-build/constants/contracts.js');
     assert.equal(OCEAN_CONTRACT_ADDRESS,ocean);
     assert.equal(OCEAN_CONTRACT_VERSION,2);

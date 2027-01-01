@@ -8,7 +8,8 @@ const http = require('node:http');
 const path = require('node:path');
 const { parseAbi, decodeFunctionData, encodeFunctionResult } = require('viem');
 const base = '/Echoes_in_the_Tide';
-const v2 = process.env.ECHOES_BROWSER_V2_TEST === '1';
+const amoy = process.env.ECHOES_BROWSER_AMOY_TEST === '1';
+const v2 = amoy || process.env.ECHOES_BROWSER_V2_TEST === '1';
 const ocean = v2 ? '0x000000000000000000000000000000000000ee11' : '0x8A8fBCf8134fc217314e251700636d09855c5700';
 const registry = '0x2704F5E809F29664D071432474e864fA270BC484';
 const abi = parseAbi([
@@ -39,7 +40,7 @@ function rpc(input) {
   const response={jsonrpc:'2.0',id:input.id};
   if (mode==='error') return {...response,error:{code:-32000,message:'mock unavailable'}};
   if (input.method==='eth_blockNumber') return {...response,result:'0x5f65ab0'};
-  if (input.method==='eth_chainId') return {...response,result:'0x89'};
+  if (input.method==='eth_chainId') return {...response,result:amoy?'0x13882':'0x89'};
   if (input.method==='eth_call') {
     const tx=input.params[0];
     if ([ocean,registry].some(a=>a.toLowerCase()===tx.to.toLowerCase())) return {...response,result:doCall(tx.data)};
@@ -72,7 +73,7 @@ function rpc(input) {
     await page.route('**/*',async route=>{
       const req=route.request(),u=req.url();
       if (u.startsWith(site)) return route.continue();
-      if (/polygon-bor-rpc\.publicnode\.com|polygon\.drpc\.org/.test(u)) {
+      if ((amoy?/polygon-amoy-bor-rpc\.publicnode\.com|polygon-amoy\.drpc\.org/:/polygon-bor-rpc\.publicnode\.com|polygon\.drpc\.org/).test(u)) {
         if (req.method()==='OPTIONS') return route.fulfill({status:204,headers:{'access-control-allow-origin':'*','access-control-allow-methods':'POST, OPTIONS','access-control-allow-headers':'content-type'}});
         const body=req.postDataJSON();
         const data=Array.isArray(body)?body.map(rpc):rpc(body);
@@ -82,6 +83,7 @@ function rpc(input) {
     });
     await page.goto(site+'/');
     await page.getByText('今は流れ着いている小瓶がありません',{exact:true}).waitFor({timeout:20000});
+    assert.equal(await page.getByText('テストネット（Polygon Amoy）・テスト用POLのみ。本番の小瓶とは別です。',{exact:true}).count(),amoy?1:0);
     assert.ok(rpcCalls>=3);
     const sample=page.getByRole('button',{name:'見本の小瓶を読む'});
     await sample.click();
@@ -110,6 +112,6 @@ function rpc(input) {
     await page.goto(site+'/setting');
     await page.getByText('設定を保存するにはウォレットを接続してください。',{exact:false}).waitFor();
     assert.deepEqual(errors,[]);
-    console.log('PASS '+(v2?'V2':'V1')+' mobile static UI: empty / fictional sample / failure / recovery / UTF-8 modal / unauthenticated controls / four routes');
+    console.log('PASS '+(amoy?'Amoy V2':v2?'V2':'V1')+' mobile static UI: empty / fictional sample / failure / recovery / UTF-8 modal / unauthenticated controls / four routes');
   } finally {if(browser) await browser.close();await new Promise(resolve=>server.close(resolve));}
 })().catch(err=>{console.error(err);process.exitCode=1});

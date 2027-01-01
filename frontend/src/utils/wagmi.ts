@@ -1,16 +1,12 @@
-import { polygon } from 'viem/chains';
+import { IS_AMOY } from '../constants/network';
+import { polygon, polygonAmoy } from 'viem/chains';
 import { walletConnect, injected } from 'wagmi/connectors';
 import { createConfig } from 'wagmi';
-import { polygonTransport } from './chainBottles';
+import { echoesTransport } from './chainBottles';
 
 const projectId = 'a1375d06956bdf6f3658945bc76a989f';
 
-export const wagmiConfig = createConfig({
-  chains: [polygon],
-  transports: {
-    [polygon.id]: polygonTransport(),
-  },
-  connectors: [
+const connectors = [
     injected({
       target: 'metaMask',
       shimDisconnect: true,
@@ -25,8 +21,12 @@ export const wagmiConfig = createConfig({
       },
       showQrModal: true,
     }),
-  ],
-});
+];
+
+// Only one chain and one transport exist in a given build.
+export const wagmiConfig = IS_AMOY
+  ? createConfig({ chains: [polygonAmoy], transports: { [polygonAmoy.id]: echoesTransport() }, connectors })
+  : createConfig({ chains: [polygon], transports: { [polygon.id]: echoesTransport() }, connectors });
 
 // wagmi が公開している Connector 型には getProvider / switchChain の
 // 具体的なシグネチャが無いため、パッチに必要な部分だけを構造的に宣言する。

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { ECHOES_EXPLORER } from '../constants/network';
 import Navbar from '../components/common/Navbar';
 import BottleModal from '../components/common/BottleModal';
 import { useDriftingBottles } from '../hooks/useDriftingBottles';
@@ -41,7 +42,7 @@ export default function Home() {
         </button>
 
         <div className="absolute top-16 left-3 right-3 bg-white/90 rounded p-3 text-sm text-gray-700" role="status">
-          {uncertainHash && !isClaiming ? <>取引結果未確認。再送せず<a className="underline" href={`https://polygonscan.com/tx/${uncertainHash}`} target="_blank" rel="noreferrer">取引を確認</a>してください。</>
+          {uncertainHash && !isClaiming ? <>取引結果未確認。再送せず<a className="underline" href={`${ECHOES_EXPLORER}/tx/${uncertainHash}`} target="_blank" rel="noreferrer">取引を確認</a>してください。</>
             : error ? '海の状態を取得できません。読み込み直してください。'
             : warning ? warning
             : '海に流れ着いた小瓶を眺めてみましょう。拾う・流す操作にはウォレットとガス代が必要です。'}

@@ -1,4 +1,5 @@
 import { parseAbi, type Address, type PublicClient, zeroAddress } from 'viem';
+import { ECHOES_CHAIN, ECHOES_CHAIN_LABEL } from '../constants/network';
 
 export const INDEXLESS_ABI = parseAbi([
   'function version() view returns (uint256)',
@@ -86,7 +87,7 @@ export function createIndexSampler(total: bigint, choose = uniformBelow) {
 }
 
 export async function assertIndexlessContract(client: PublicClient, ocean: Address, blockNumber?: bigint) {
-  if (await client.getChainId() !== 137) throw new Error('Polygon以外の読み取り先は利用できません');
+  if (await client.getChainId() !== ECHOES_CHAIN.id) throw new Error(`${ECHOES_CHAIN_LABEL}以外の読み取り先は利用できません`);
   const version = await client.readContract({ address: ocean, abi: INDEXLESS_ABI, functionName: 'version', blockNumber });
   if (version !== BigInt(2)) throw new Error('指定されたアドレスはOcean V2ではありません');
 }

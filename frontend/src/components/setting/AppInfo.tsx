@@ -1,3 +1,5 @@
+import { IS_AMOY } from '../../constants/network';
+
 export default function AppInfo() {
   return (
     <div className="mt-8 bg-white rounded-lg shadow-md p-6">
@@ -9,7 +11,7 @@ export default function AppInfo() {
         </div>
         <div>
           <dt className="text-sm font-medium text-gray-500">ネットワーク</dt>
-          <dd className="mt-1 text-sm text-gray-900">Polygon Mainnet</dd>
+          <dd className="mt-1 text-sm text-gray-900">{IS_AMOY ? 'Polygon Amoy (テストネット)' : 'Polygon Mainnet'}</dd>
         </div>
       </dl>
     </div>

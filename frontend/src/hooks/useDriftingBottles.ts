@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback } from 'react';
 import { useAccount } from 'wagmi';
-import { polygon } from 'viem/chains';
+import { ECHOES_CHAIN } from '../constants/network';
 import { useBottleStore } from '../stores/useBottleStore';
 import { BottleData } from '../types/BottleType';
 import { useClaimBottle } from './useClaimBottle';
@@ -37,7 +37,7 @@ export const useDriftingBottles = () => {
   const setSelectedBottle = (b: BottleData | null) => setSelection(b ? { id: b.id, viewer } : null);
   return {
     bottles: current ? bottles : [], isLoading: !current || oceanLoading,
-    isConnected, isWrongChain: isConnected && chainId !== polygon.id, isClaiming, uncertainHash,
+    isConnected, isWrongChain: isConnected && chainId !== ECHOES_CHAIN.id, isClaiming, uncertainHash,
     error: oceanError, warning: oceanWarning,
     selectedBottle: current ? selectedBottle : null, setSelectedBottle, handleClaim, reload,
   };

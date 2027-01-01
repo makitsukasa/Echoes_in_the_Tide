@@ -54,6 +54,7 @@ async function submit({ image = null, config = null, failAt } = {}) {
       },
     },
     '../../utils/encryption': { useFilebaseConfig: () => config },
+    '../../constants/network': { ECHOES_CHAIN: { id: 137 }, ECHOES_CHAIN_LABEL: 'Polygon', ECHOES_EXPLORER: 'https://polygonscan.com' },
     wagmi: { useAccount: () => ({ isConnected: true, chainId: 137, address: '0x-fixture' }) },
   };
   const module = { exports: {} };

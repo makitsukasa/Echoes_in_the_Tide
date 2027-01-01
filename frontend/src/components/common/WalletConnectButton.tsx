@@ -2,7 +2,7 @@ import { useAccount, useConnect, useDisconnect, useSwitchChain } from 'wagmi';
 import { useState, useEffect } from 'react';
 import { toast } from 'sonner';
 import dynamic from 'next/dynamic';
-import { polygon } from 'viem/chains';
+import { ECHOES_CHAIN, ECHOES_CHAIN_LABEL } from '../../constants/network';
 import { wagmiConfig } from '../../utils/wagmi';
 
 function WalletConnectButtonInner() {
@@ -28,8 +28,8 @@ function WalletConnectButtonInner() {
 
   // 接続後にチェーンが違う場合は自動で Polygon に切り替える
   useEffect(() => {
-    if (!isConnected || !accountChainId || accountChainId === polygon.id || status !== 'connected') return;
-    switchChain({ chainId: polygon.id });
+    if (!isConnected || !accountChainId || accountChainId === ECHOES_CHAIN.id || status !== 'connected') return;
+    switchChain({ chainId: ECHOES_CHAIN.id });
   }, [isConnected, accountChainId, status, switchChain]);
 
   // WalletConnect セッションの namespace に polygon が含まれているか確認
@@ -41,9 +41,9 @@ function WalletConnectButtonInner() {
     (wcConnector as { getProvider: () => Promise<unknown> }).getProvider().then((provider: unknown) => {
       const p = provider as { session?: { namespaces?: { eip155?: { chains?: string[] } } } };
       const sessionChains = p?.session?.namespaces?.eip155?.chains ?? [];
-      if (!sessionChains.includes(`eip155:${polygon.id}`)) {
+      if (!sessionChains.includes(`eip155:${ECHOES_CHAIN.id}`)) {
         disconnect();
-        toast.error('セッションに Polygon が含まれていません。Polygon をアクティブにして再接続してください');
+        toast.error(`セッションに ${ECHOES_CHAIN_LABEL} が含まれていません。${ECHOES_CHAIN_LABEL} をアクティブにして再接続してください`);
       }
     }).catch(console.error);
   }, [isConnected, connector, disconnect]);
@@ -51,7 +51,7 @@ function WalletConnectButtonInner() {
   if (!mounted) return null;
 
   const isConnecting = status === 'connecting';
-  const isWrongChain = isConnected && accountChainId !== polygon.id;
+  const isWrongChain = isConnected && accountChainId !== ECHOES_CHAIN.id;
   const isWalletConnect = connector?.id === 'walletConnect';
 
   const metaMask = connectors.find(c => c.type === 'injected' && c.name === 'MetaMask');
@@ -64,16 +64,16 @@ function WalletConnectButtonInner() {
           <button
             onClick={() => {
               switchChain(
-                { chainId: polygon.id },
+                { chainId: ECHOES_CHAIN.id },
                 {
                   onSuccess: () => {
-                    toast.success('Polygon に切り替えました');
+                    toast.success(`${ECHOES_CHAIN_LABEL} に切り替えました`);
                   },
                   onError: () => {
                     if (isWalletConnect) {
-                      toast.error('切り替えに失敗しました。切断して Polygon をアクティブにしてから再接続してください');
+                      toast.error(`切り替えに失敗しました。切断して ${ECHOES_CHAIN_LABEL} をアクティブにしてから再接続してください`);
                     } else {
-                      toast.error('Polygon への切り替えに失敗しました。ウォレット側で切り替えてください');
+                      toast.error(`${ECHOES_CHAIN_LABEL} への切り替えに失敗しました。ウォレット側で切り替えてください`);
                     }
                   },
                 }
@@ -81,7 +81,7 @@ function WalletConnectButtonInner() {
             }}
             className="bg-yellow-500 text-white px-4 py-2 rounded hover:bg-yellow-600"
           >
-            Polygonに切り替える
+            {ECHOES_CHAIN_LABEL}に切り替える
           </button>
           <button
             onClick={() => disconnect()}
@@ -127,7 +127,7 @@ function WalletConnectButtonInner() {
       </div>
       {walletConnect && (
         <p className="text-xs text-gray-500">
-          WalletConnect: QRコードを読む前に Polygon をアクティブにしてください
+          WalletConnect: QRコードを読む前に {ECHOES_CHAIN_LABEL} をアクティブにしてください
         </p>
       )}
     </div>

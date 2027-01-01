@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useAccount, usePublicClient, useWriteContract } from 'wagmi';
-import { polygon } from 'viem/chains';
+import { ECHOES_CHAIN, ECHOES_CHAIN_LABEL } from '../constants/network';
 import { toast } from 'sonner';
 import { OCEAN_ABI, OCEAN_CONTRACT_ADDRESS, OCEAN_CONTRACT_VERSION } from '../constants/contracts';
 import { assertIndexlessContract } from '../utils/indexlessBottles';
@@ -12,7 +12,7 @@ import type { Hash } from 'viem';
 // a new send. No wallet key or message content is persisted.
 const pendingEvent = 'echoes-pending-transaction';
 const pending = new Map<string, Hash>();
-const storageKey = (address: string) => 'echoes-pending-' + polygon.id + '-' + (OCEAN_CONTRACT_VERSION === 2 ? OCEAN_CONTRACT_ADDRESS.toLowerCase() + '-' : '') + address.toLowerCase();
+const storageKey = (address: string) => 'echoes-pending-' + ECHOES_CHAIN.id + '-' + (OCEAN_CONTRACT_VERSION === 2 ? OCEAN_CONTRACT_ADDRESS.toLowerCase() + '-' : '') + address.toLowerCase();
 const readPending = (address?: string): Hash | null => {
   if (!address || typeof window === 'undefined') return null;
   const key = storageKey(address);
@@ -40,7 +40,7 @@ function subscribe(callback: () => void) {
 
 export function useOceanTransaction() {
   const { writeContractAsync } = useWriteContract();
-  const client = usePublicClient({ chainId: polygon.id });
+  const client = usePublicClient({ chainId: ECHOES_CHAIN.id });
   const { isConnected, chainId, address } = useAccount();
   const busy = useRef(false);
   const [isLoading, setLoading] = useState(false);
@@ -67,8 +67,8 @@ export function useOceanTransaction() {
       toast.error('ウォレットが切り替わりました。内容を確認してから操作してください。');
       throw new Error('account changed');
     }
-    if (chainId !== polygon.id || connection.chainId !== polygon.id) { toast.error('Polygon に切り替えてください'); throw new Error('wrong chain'); }
-    if (!client) { toast.error('Polygon に接続できません'); throw new Error('no client'); }
+    if (chainId !== ECHOES_CHAIN.id || connection.chainId !== ECHOES_CHAIN.id) { toast.error(`${ECHOES_CHAIN_LABEL} に切り替えてください`); throw new Error('wrong chain'); }
+    if (!client) { toast.error(`${ECHOES_CHAIN_LABEL} に接続できません`); throw new Error('no client'); }
     if (readPending(address)) { toast.error('前回の取引結果が未確認です。ウォレットで確認してください。'); throw new Error('uncertain receipt'); }
     busy.current = true;
     setLoading(true);
@@ -76,7 +76,7 @@ export function useOceanTransaction() {
     let replaced = false;
     try {
       if (OCEAN_CONTRACT_VERSION === 2) await assertIndexlessContract(client, OCEAN_CONTRACT_ADDRESS as `0x${string}`);
-      const args = { address: OCEAN_CONTRACT_ADDRESS as `0x${string}`, abi: OCEAN_ABI, chainId: polygon.id, account: address } as const;
+      const args = { address: OCEAN_CONTRACT_ADDRESS as `0x${string}`, abi: OCEAN_ABI, chainId: ECHOES_CHAIN.id, account: address } as const;
       hash = action.type === 'mint'
         ? await writeContractAsync({ ...args, functionName: 'mintAndAssign', args: [action.uri] })
         : await writeContractAsync({ ...args, functionName: 'claim', args: [BigInt(action.id)] });

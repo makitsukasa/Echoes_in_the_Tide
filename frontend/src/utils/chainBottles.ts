@@ -1,5 +1,5 @@
 import { createPublicClient, fallback, http, parseAbi, parseAbiItem, type Address } from 'viem';
-import { polygon } from 'viem/chains';
+import { ECHOES_CHAIN, IS_AMOY } from '../constants/network';
 import { OCEAN_CONTRACT_ADDRESS, OCEAN_CONTRACT_VERSION } from '../constants/contracts';
 import { readIndexlessOcean, readIndexlessOwned } from './indexlessBottles';
 
@@ -19,18 +19,22 @@ const historyWindow = BigInt(10000);
 
 // Public, independent endpoints: no private credentials or application server.
 // Use the chain for ownership, even if the optional event index is unavailable.
-export const polygonTransport = () => {
-  const configured = process.env.NEXT_PUBLIC_POLYGON_RPC_URL;
+export const echoesTransport = () => {
+  const configured = IS_AMOY ? process.env.NEXT_PUBLIC_AMOY_RPC_URL : process.env.NEXT_PUBLIC_POLYGON_RPC_URL;
   // Explicit RPC override is isolated (e.g. a local Anvil integration test).
   // It must never fall through to a live network.
   if (configured) return http(configured, { timeout: 8000, retryCount: 0 });
+  if (IS_AMOY) return fallback([
+    http('https://polygon-amoy.drpc.org', { timeout: 8000, retryCount: 0 }),
+    http('https://polygon-amoy-bor-rpc.publicnode.com', { timeout: 8000, retryCount: 0 }),
+  ], { retryCount: 0 });
   return fallback([
     http('https://polygon-bor-rpc.publicnode.com', { timeout: 8000, retryCount: 0 }),
     http('https://polygon.drpc.org', { timeout: 8000, retryCount: 0 }),
   ], { retryCount: 0 });
 };
 
-const client = createPublicClient({ chain: polygon, transport: polygonTransport(), cacheTime: 0 });
+const client = createPublicClient({ chain: ECHOES_CHAIN, transport: echoesTransport(), cacheTime: 0 });
 
 export interface ChainBottle {
   id: string;

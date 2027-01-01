@@ -1,4 +1,5 @@
 import { MouseEvent } from 'react';
+import { ECHOES_CHAIN_LABEL } from '../../constants/network';
 import { Bottle } from '../../types/BottleType';
 
 interface BottleModalProps {
@@ -47,7 +48,7 @@ export default function BottleModal({ bottle, sampleMessage, onClose, showClaimB
                 disabled={!isConnected || claimDisabled}
                 className="px-4 py-2 bg-green-600 text-white rounded-md hover:bg-green-700 transition-colors duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                {isClaiming ? '取引確認中…' : !isConnected ? 'ウォレットを接続してください' : isWrongChain ? 'Polygon に切り替えてください' : '拾う'}
+                {isClaiming ? '取引確認中…' : !isConnected ? 'ウォレットを接続してください' : isWrongChain ? `${ECHOES_CHAIN_LABEL} に切り替えてください` : '拾う'}
               </button>
             )}
             <button

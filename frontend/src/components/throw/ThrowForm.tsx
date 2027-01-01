@@ -5,7 +5,7 @@ import { ImageUploader } from './ImageUploader';
 import { useThrowBottle } from '../../hooks/useThrowBottle';
 import { uploadImageToFilebase, uploadMetadataToFilebase } from '../../utils/filebase';
 import { useFilebaseConfig } from '../../utils/encryption';
-import { polygon } from 'viem/chains';
+import { ECHOES_CHAIN, ECHOES_CHAIN_LABEL, ECHOES_EXPLORER } from '../../constants/network';
 import { BottleUploadMetadata } from '../../types/BottleType';
 import { useAccount } from 'wagmi';
 import { Base64 } from 'js-base64';
@@ -44,7 +44,7 @@ export const ThrowForm = () => {
       return;
     }
 
-    if (chainId !== polygon.id) { toast.error('Polygon に切り替えてください'); return; }
+    if (chainId !== ECHOES_CHAIN.id) { toast.error(`${ECHOES_CHAIN_LABEL} に切り替えてください`); return; }
 
     if (!message.trim()) {
       toast.error('メッセージを入力してください');
@@ -100,7 +100,7 @@ export const ThrowForm = () => {
     } catch (error) {
       // Avoid logging request errors that could include a Filebase Authorization header.
       if (error instanceof Error && error.message.includes('Chain not configured')) {
-        toast.error('ウォレットに Polygon ネットワークを追加してから接続し直してください（チェーンID: 137）');
+        toast.error(`ウォレットに ${ECHOES_CHAIN_LABEL} ネットワークを追加してから接続し直してください（チェーンID: ${ECHOES_CHAIN.id}）`);
       } else if (error instanceof Error && error.message.toLowerCase().includes('user rejected')) {
         toast.error('トランザクションがキャンセルされました');
       }
@@ -138,7 +138,7 @@ export const ThrowForm = () => {
       />
 
       <p className="text-sm text-gray-600">小瓶の本文と画像は公開され、チェーンへの記録は取り消せません。個人情報は入れないでください。送信にはガス代が必要です。</p>
-      {uncertainHash && !isLoading && !isUploading && <p role="alert" className="text-sm text-red-700">取引結果未確認です。再送せず<a className="underline" href={`https://polygonscan.com/tx/${uncertainHash}`} target="_blank" rel="noreferrer">取引を確認</a>してください。</p>}
+      {uncertainHash && !isLoading && !isUploading && <p role="alert" className="text-sm text-red-700">取引結果未確認です。再送せず<a className="underline" href={`${ECHOES_EXPLORER}/tx/${uncertainHash}`} target="_blank" rel="noreferrer">取引を確認</a>してください。</p>}
       <div className="flex justify-center">
         <button
           type="submit"
