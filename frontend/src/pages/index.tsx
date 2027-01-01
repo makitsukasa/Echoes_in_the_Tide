@@ -1,4 +1,8 @@
-import { useState } from 'react';
+import { useState, useRef } from 'react';
+import { OCEAN_CONTRACT_VERSION } from '../constants/contracts';
+import { readGeneratedMessage } from '../utils/chainBottles';
+import { uniformBelow } from '../utils/indexlessBottles';
+import { toast } from 'sonner';
 import { ECHOES_EXPLORER } from '../constants/network';
 import Navbar from '../components/common/Navbar';
 import BottleModal from '../components/common/BottleModal';
@@ -17,12 +21,40 @@ export default function Home() {
     selectedBottle,
     setSelectedBottle,
     handleClaim,
+    handleGeneratedClaim, viewer,
     reload,
   } = useDriftingBottles();
 
-  const [sampleOpen, setSampleOpen] = useState(false);
+  const [sample, setSample] = useState<{ seed: number; message: string; viewer: string | null } | null>(null);
+  const [sampleLoading, setSampleLoading] = useState(false);
+  const lastSeed = useRef(-1);
+  const sampleRequest = useRef(0);
+  const generatedEnabled = OCEAN_CONTRACT_VERSION === 3;
   const canShowSample = !error && !isLoading && !warning && !uncertainHash && !isClaiming && bottles.length === 0;
   const basePath = process.env.NEXT_PUBLIC_BASE_PATH || '';
+  const closeSample = () => { ++sampleRequest.current; setSample(null); setSampleLoading(false); };
+  async function openSample() {
+    const request = ++sampleRequest.current;
+    setSampleLoading(true);
+    try {
+      // Draw again without repeating the preceding choice.
+      const variants = generatedEnabled ? 512 : 4;
+      let seed = Number(uniformBelow(BigInt(lastSeed.current < 0 ? variants : variants - 1)));
+      if (lastSeed.current >= 0 && seed >= lastSeed.current) ++seed;
+      lastSeed.current = seed;
+      const message = generatedEnabled ? await readGeneratedMessage(seed) : [
+        '波音を聞きながら、少しだけ肩の力を抜きました。これを読むあなたにも、穏やかな時間が訪れますように。',
+        '遠くの灯りが、波の間で揺れています。次の波まで、ひと息ついて。',
+        '潮が引いた砂浜に、小さな模様が残りました。あなたの歩幅で進めますように。',
+        '夕暮れの海は、きょうの色を少しずつ手放します。よい一日を。',
+      ][seed % 4];
+      if (request === sampleRequest.current) setSample({ seed, message, viewer });
+    } catch {
+      if (request === sampleRequest.current) toast.error('生成された小瓶を読み込めませんでした');
+    } finally {
+      if (request === sampleRequest.current) setSampleLoading(false);
+    }
+  }
 
   return (
     <div className="min-h-screen bg-gray-100">
@@ -34,7 +66,7 @@ export default function Home() {
         />
 
         <button
-          onClick={() => { setSampleOpen(false); reload(); }}
+          onClick={() => { closeSample(); reload(); }}
           disabled={isLoading || isClaiming}
           className="absolute top-4 right-4 z-10 px-3 py-1 bg-white/70 text-gray-700 text-sm rounded hover:bg-white/90 disabled:opacity-50"
         >
@@ -55,7 +87,7 @@ export default function Home() {
           ) : bottles.length === 0 ? (
             <div className="flex flex-col items-center gap-3">
               <p className="text-white drop-shadow">{warning ? "表示できる小瓶を確認できませんでした" : "今は流れ着いている小瓶がありません"}</p>
-              {canShowSample && <button type="button" onClick={() => setSampleOpen(true)} className="px-4 py-2 rounded bg-white/90 text-gray-700">見本の小瓶を読む</button>}
+              {canShowSample && <button type="button" onClick={openSample} disabled={sampleLoading} className="px-4 py-2 rounded bg-white/90 text-gray-700 disabled:opacity-50">{sampleLoading ? "読み込み中…" : generatedEnabled ? "生成された小瓶を読む" : "見本の小瓶を読む"}</button>}
             </div>
           ) : (
             bottles.map((bottle, index) => (
@@ -77,10 +109,16 @@ export default function Home() {
           )}
         </div>
 
-        {canShowSample && sampleOpen && (
+        {(canShowSample || isClaiming) && sample && sample.viewer === viewer && (
           <BottleModal
-            sampleMessage="波音を聞きながら、少しだけ肩の力を抜きました。これを読むあなたにも、穏やかな時間が訪れますように。"
-            onClose={() => setSampleOpen(false)}
+            sampleMessage={sample.message}
+            generatedPreview={generatedEnabled}
+            onClaimGenerated={generatedEnabled ? async () => { await handleGeneratedClaim(sample.seed); closeSample(); } : undefined}
+            onClose={closeSample}
+            isConnected={isConnected}
+            claimDisabled={isWrongChain || isClaiming || !!uncertainHash}
+            isClaiming={isClaiming}
+            isWrongChain={isWrongChain}
           />
         )}
         {selectedBottle && (

@@ -44,6 +44,8 @@ jobs:
       working-directory: ./frontend
       env:
         NODE_ENV: production
+        # The public site is always Polygon mainnet. Amoy is local-only.
+        NEXT_PUBLIC_ECHOES_NETWORK: mainnet
 
     - name: Add .nojekyll file
       run: touch ./frontend/out/.nojekyll

@@ -1,7 +1,7 @@
 import { createPublicClient, fallback, http, parseAbi, parseAbiItem, type Address } from 'viem';
 import { ECHOES_CHAIN, IS_AMOY } from '../constants/network';
 import { OCEAN_CONTRACT_ADDRESS, OCEAN_CONTRACT_VERSION } from '../constants/contracts';
-import { readIndexlessOcean, readIndexlessOwned } from './indexlessBottles';
+import { readIndexlessOcean, readIndexlessOwned, assertIndexlessContract, INDEXLESS_ABI } from './indexlessBottles';
 
 const ocean = OCEAN_CONTRACT_ADDRESS as Address;
 const registryAbi = parseAbi([
@@ -41,6 +41,7 @@ export interface ChainBottle {
   tokenURI: string;
   creator?: string;
   claimedAt?: number;
+  generated?: boolean;
 }
 
 export interface ChainInventory {
@@ -66,7 +67,7 @@ export function shuffled<T>(values: readonly T[], random = Math.random): T[] {
 /** The current owner is authoritative; claims/transfers can happen outside this UI. */
 export interface BottleContinuation { cursor: string; blockNumber: string; total: string }
 export async function readOwnedBottles(owner: Address, continuation?: BottleContinuation): Promise<ChainInventory> {
-  if (OCEAN_CONTRACT_VERSION === 2) return readIndexlessOwned(
+  if (OCEAN_CONTRACT_VERSION >= 2) return readIndexlessOwned(
     client, ocean, owner,
     continuation ? BigInt(continuation.cursor) : undefined,
     continuation ? BigInt(continuation.blockNumber) : undefined,
@@ -105,7 +106,7 @@ export async function readOwnedBottles(owner: Address, continuation?: BottleCont
   return { bottles, blockNumber };
 }
 
-export const readOcean = (viewer?: string): Promise<ChainInventory> => OCEAN_CONTRACT_VERSION === 2
+export const readOcean = (viewer?: string): Promise<ChainInventory> => OCEAN_CONTRACT_VERSION >= 2
   ? readIndexlessOcean(client, ocean, viewer as Address | undefined)
   : readOwnedBottles(ocean);
 
@@ -145,4 +146,11 @@ export function eligibleOcean(bottles: readonly ChainBottle[], creators: Readonl
     return !sameAddress(creator, viewer);
   });
   return { eligible, unknown };
+}
+
+export async function readGeneratedMessage(seed: number): Promise<string> {
+  if (OCEAN_CONTRACT_VERSION !== 3 || !Number.isInteger(seed) || seed < 0 || seed >= 512) throw new Error('生成小瓶を利用できません');
+  const blockNumber = await client.getBlockNumber();
+  await assertIndexlessContract(client, ocean, blockNumber);
+  return client.readContract({ address: ocean, abi: INDEXLESS_ABI, functionName: 'generatedMessage', args: [BigInt(seed)], blockNumber });
 }

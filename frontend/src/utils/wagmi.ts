@@ -24,9 +24,10 @@ const connectors = [
 ];
 
 // Only one chain and one transport exist in a given build.
+// Direct call for contract-version and chain guards; no Multicall3 dependency.
 export const wagmiConfig = IS_AMOY
-  ? createConfig({ chains: [polygonAmoy], transports: { [polygonAmoy.id]: echoesTransport() }, connectors })
-  : createConfig({ chains: [polygon], transports: { [polygon.id]: echoesTransport() }, connectors });
+  ? createConfig({ batch: { multicall: false }, chains: [polygonAmoy], transports: { [polygonAmoy.id]: echoesTransport() }, connectors })
+  : createConfig({ batch: { multicall: false }, chains: [polygon], transports: { [polygon.id]: echoesTransport() }, connectors });
 
 // wagmi が公開している Connector 型には getProvider / switchChain の
 // 具体的なシグネチャが無いため、パッチに必要な部分だけを構造的に宣言する。

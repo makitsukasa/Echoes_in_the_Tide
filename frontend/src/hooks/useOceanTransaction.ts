@@ -12,7 +12,7 @@ import type { Hash } from 'viem';
 // a new send. No wallet key or message content is persisted.
 const pendingEvent = 'echoes-pending-transaction';
 const pending = new Map<string, Hash>();
-const storageKey = (address: string) => 'echoes-pending-' + ECHOES_CHAIN.id + '-' + (OCEAN_CONTRACT_VERSION === 2 ? OCEAN_CONTRACT_ADDRESS.toLowerCase() + '-' : '') + address.toLowerCase();
+const storageKey = (address: string) => 'echoes-pending-' + ECHOES_CHAIN.id + '-' + (OCEAN_CONTRACT_VERSION >= 2 ? OCEAN_CONTRACT_ADDRESS.toLowerCase() + '-' : '') + address.toLowerCase();
 const readPending = (address?: string): Hash | null => {
   if (!address || typeof window === 'undefined') return null;
   const key = storageKey(address);
@@ -57,7 +57,8 @@ export function useOceanTransaction() {
     return () => { active = false; };
   }, [address, pendingHash, client, isLoading]);
 
-  async function execute(action: { type: 'mint'; uri: string } | { type: 'claim'; id: string }) {
+  async function execute(action: { type: 'mint'; uri: string } | { type: 'claim'; id: string } | { type: 'generated'; seed: number }) {
+    if (action.type === 'generated' && (OCEAN_CONTRACT_VERSION !== 3 || !Number.isInteger(action.seed) || action.seed < 0 || action.seed >= 512)) throw new Error('生成小瓶を利用できません');
     if (busy.current) throw new Error('処理中です');
     if (!isConnected || !address) { toast.error('ウォレットを接続してください'); throw new Error('not connected'); }
     // Upload/signature preparation can outlive the render that initiated it.
@@ -75,11 +76,12 @@ export function useOceanTransaction() {
     let hash: Hash | undefined;
     let replaced = false;
     try {
-      if (OCEAN_CONTRACT_VERSION === 2) await assertIndexlessContract(client, OCEAN_CONTRACT_ADDRESS as `0x${string}`);
+      if (OCEAN_CONTRACT_VERSION >= 2) await assertIndexlessContract(client, OCEAN_CONTRACT_ADDRESS as `0x${string}`);
       const args = { address: OCEAN_CONTRACT_ADDRESS as `0x${string}`, abi: OCEAN_ABI, chainId: ECHOES_CHAIN.id, account: address } as const;
       hash = action.type === 'mint'
         ? await writeContractAsync({ ...args, functionName: 'mintAndAssign', args: [action.uri] })
-        : await writeContractAsync({ ...args, functionName: 'claim', args: [BigInt(action.id)] });
+        : action.type === 'claim' ? await writeContractAsync({ ...args, functionName: 'claim', args: [BigInt(action.id)] })
+        : await writeContractAsync({ ...args, functionName: 'claimGenerated', args: [BigInt(action.seed)] });
       writePending(address, hash);
       const receipt = await client.waitForTransactionReceipt({
         hash, confirmations: 1, timeout: 90000,
@@ -100,6 +102,8 @@ export function useOceanTransaction() {
         toast.error('取引の送信後、結果を確認できませんでした。再送せずウォレットで確認してください。');
       } else if ((msg.includes('not drifting in the ocean') || msg.includes('notdrifting'))) {
         toast.error('すでに誰かに拾われました');
+      } else if (msg.includes('realbottleavailable')) {
+        toast.error('流れ着いた小瓶があります。読み込み直してください。');
       } else if (msg.includes('ownbottle')) {
         toast.error('自分が流した小瓶は拾えません');
       } else if (msg.includes('user rejected') || msg.includes('user denied') || msg.includes('replaced or cancelled')) {

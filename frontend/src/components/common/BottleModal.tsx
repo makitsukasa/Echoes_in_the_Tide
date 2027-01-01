@@ -5,6 +5,8 @@ import { Bottle } from '../../types/BottleType';
 interface BottleModalProps {
   bottle?: Bottle;
   sampleMessage?: string;
+  generatedPreview?: boolean;
+  onClaimGenerated?: () => void;
   onClose: () => void;
   showClaimButton?: boolean;
   isConnected?: boolean;
@@ -14,7 +16,8 @@ interface BottleModalProps {
   isWrongChain?: boolean;
 }
 
-export default function BottleModal({ bottle, sampleMessage, onClose, showClaimButton = false, isConnected = false, onClaim, claimDisabled = false, isClaiming = false, isWrongChain = false }: BottleModalProps) {
+export default function BottleModal({ bottle, sampleMessage, generatedPreview = false, onClaimGenerated, onClose, showClaimButton = false, isConnected = false, onClaim, claimDisabled = false, isClaiming = false, isWrongChain = false }: BottleModalProps) {
+  const title = generatedPreview || bottle?.generated ? "生成された小瓶" : sampleMessage ? "見本の小瓶" : "小瓶の中身";
   const handleModalClick = (e: MouseEvent) => {
     if (!isClaiming && e.target === e.currentTarget) {
       onClose();
@@ -26,9 +29,9 @@ export default function BottleModal({ bottle, sampleMessage, onClose, showClaimB
       className="fixed inset-0 bg-black/20 backdrop-blur-[2px] flex items-center justify-center p-4 z-50"
       onClick={handleModalClick}
     >
-      <div role="dialog" aria-modal="true" aria-label={sampleMessage ? "見本の小瓶" : "小瓶の中身"} className="bg-white rounded-lg p-6 max-w-md w-full shadow-xl max-h-[90vh] overflow-auto">
-        <h2 className="text-xl font-bold mb-4">{sampleMessage ? "見本の小瓶" : "小瓶の中身"}</h2>
-        {sampleMessage && <p className="text-sm text-gray-600 mb-3">見本・実際の海の小瓶ではありません</p>}
+      <div role="dialog" aria-modal="true" aria-label={title} className="bg-white rounded-lg p-6 max-w-md w-full shadow-xl max-h-[90vh] overflow-auto">
+        <h2 className="text-xl font-bold mb-4">{title}</h2>
+        {generatedPreview ? <p className="text-sm text-gray-600 mb-3">自動生成のメッセージです。拾うとウォレットに記録されます（ガス代が必要です）。</p> : sampleMessage && <p className="text-sm text-gray-600 mb-3">見本・実際の海の小瓶ではありません</p>}
         <p className="text-gray-700 mb-4 whitespace-pre-wrap break-words">{sampleMessage || bottle?.description || "メッセージの内容を取得できませんでした。"}</p>
         {bottle?.image ? (
           <img
@@ -42,9 +45,9 @@ export default function BottleModal({ bottle, sampleMessage, onClose, showClaimB
             {!sampleMessage && bottle?.timestamp && (
               <p className="text-sm text-gray-500">{bottle.timestamp}</p>
             )}
-            {!sampleMessage && bottle && showClaimButton && (
+            {((!sampleMessage && bottle && showClaimButton) || (generatedPreview && onClaimGenerated)) && (
               <button
-                onClick={() => isConnected && onClaim && onClaim(bottle)}
+                onClick={() => { if (!isConnected) return; if (generatedPreview) onClaimGenerated?.(); else if (bottle) onClaim?.(bottle); }}
                 disabled={!isConnected || claimDisabled}
                 className="px-4 py-2 bg-green-600 text-white rounded-md hover:bg-green-700 transition-colors duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
               >

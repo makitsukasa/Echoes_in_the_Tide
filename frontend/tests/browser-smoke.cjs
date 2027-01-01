@@ -9,14 +9,15 @@ const path = require('node:path');
 const { parseAbi, decodeFunctionData, encodeFunctionResult } = require('viem');
 const base = '/Echoes_in_the_Tide';
 const amoy = process.env.ECHOES_BROWSER_AMOY_TEST === '1';
-const v2 = amoy || process.env.ECHOES_BROWSER_V2_TEST === '1';
+const v3 = process.env.ECHOES_BROWSER_V3_TEST === '1';
+const v2 = v3 || amoy || process.env.ECHOES_BROWSER_V2_TEST === '1';
 const ocean = v2 ? '0x000000000000000000000000000000000000ee11' : '0x8A8fBCf8134fc217314e251700636d09855c5700';
 const registry = '0x2704F5E809F29664D071432474e864fA270BC484';
 const abi = parseAbi([
   'function bottle() view returns(address)', 'function nextTokenId() view returns(uint256)',
   'function balanceOf(address) view returns(uint256)', 'function ownerOf(uint256) view returns(address)',
   'function tokenURI(uint256) view returns(string)',
-  'function version() view returns(uint256)',
+  'function version() view returns(uint256)', 'function generatedMessage(uint256 seed) pure returns(string)',
   'function eligibleDriftingCount(address) view returns(uint256)',
   'function ownedAtIndices(address,uint256[]) view returns ((uint256 tokenId,address creator,uint256 claimedAt,string tokenURI)[] items)'
 ]);
@@ -27,8 +28,9 @@ const uri = 'data:application/json;base64,'+Buffer.from(JSON.stringify({descript
 const knownMimes = {'.html':'text/html', '.js':'application/javascript', '.json':'application/json', '.css':'text/css', '.webp':'image/webp', '.ico':'image/x-icon', '.svg':'image/svg+xml'};
 
 function doCall(data) {
-  const {functionName}=decodeFunctionData({abi,data});
-  const result=functionName==='version'?2n:
+  const {functionName,args}=decodeFunctionData({abi,data});
+  const result=functionName==='version'?(v3?3n:2n):
+    functionName==='generatedMessage'?'生成メッセージ '+args[0]:
     functionName==='eligibleDriftingCount'?(mode==='bottles'?1n:0n):
     functionName==='ownedAtIndices'?[{tokenId:0n,creator:'0x00000000000000000000000000000000000000aa',claimedAt:0n,tokenURI:uri}]:
     functionName==='bottle'?registry:functionName==='balanceOf'?(mode==='bottles'?1n:0n):functionName==='nextTokenId'?1n:functionName==='ownerOf'?ocean:uri;
@@ -85,14 +87,19 @@ function rpc(input) {
     await page.getByText('今は流れ着いている小瓶がありません',{exact:true}).waitFor({timeout:20000});
     assert.equal(await page.getByText('テストネット（Polygon Amoy）・テスト用POLのみ。本番の小瓶とは別です。',{exact:true}).count(),amoy?1:0);
     assert.ok(rpcCalls>=3);
-    const sample=page.getByRole('button',{name:'見本の小瓶を読む'});
+    const sample=page.getByRole('button',{name:v3?'生成された小瓶を読む':'見本の小瓶を読む'});
     await sample.click();
-    const demo=page.getByRole('dialog',{name:'見本の小瓶'});
-    await demo.getByText('見本・実際の海の小瓶ではありません',{exact:true}).waitFor();
-    assert.equal(await demo.getByRole('button').count(),1);
-    assert.equal(await demo.getByText('波音を聞きながら',{exact:false}).count(),1);
+    const demo=page.getByRole('dialog',{name:v3?'生成された小瓶':'見本の小瓶'});
+    await demo.getByText(v3?'自動生成のメッセージです。拾うとウォレットに記録されます（ガス代が必要です）。':'見本・実際の海の小瓶ではありません',{exact:true}).waitFor();
+    assert.equal(await demo.getByRole('button').count(),v3?2:1);
+    if(v3) assert.equal(await demo.getByRole('button',{name:'ウォレットを接続してください'}).isDisabled(),true);
+    const firstText=await demo.locator('p.whitespace-pre-wrap').textContent();
     await demo.getByRole('button',{name:'閉じる'}).click();
     assert.equal(await demo.count(),0);
+    await sample.click();
+    await demo.locator('p.whitespace-pre-wrap').waitFor();
+    assert.notEqual(await demo.locator('p.whitespace-pre-wrap').textContent(),firstText);
+    await demo.getByRole('button',{name:'閉じる'}).click();
     mode='error';await page.getByRole('button',{name:'読み込み直す'}).click();
     await page.getByText('読み込みに失敗しました',{exact:true}).waitFor({timeout:20000});
     assert.equal(await page.getByText('今は流れ着いている小瓶がありません',{exact:true}).count(),0);
@@ -112,6 +119,6 @@ function rpc(input) {
     await page.goto(site+'/setting');
     await page.getByText('設定を保存するにはウォレットを接続してください。',{exact:false}).waitFor();
     assert.deepEqual(errors,[]);
-    console.log('PASS '+(amoy?'Amoy V2':v2?'V2':'V1')+' mobile static UI: empty / fictional sample / failure / recovery / UTF-8 modal / unauthenticated controls / four routes');
+    console.log('PASS '+(v3?'V3':amoy?'Amoy V2':v2?'V2':'V1')+' mobile static UI: empty / fictional sample / failure / recovery / UTF-8 modal / unauthenticated controls / four routes');
   } finally {if(browser) await browser.close();await new Promise(resolve=>server.close(resolve));}
 })().catch(err=>{console.error(err);process.exitCode=1});

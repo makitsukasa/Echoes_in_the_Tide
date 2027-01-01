@@ -27,3 +27,12 @@ test('Amoy contract guard rejects a mainnet RPC before reading V2, accepts corre
   const r=child({NEXT_PUBLIC_ECHOES_NETWORK:'amoy',NEXT_PUBLIC_AMOY_OCEAN_V2_ADDRESS:fixture},`const assert=require('node:assert/strict');const {assertIndexlessContract}=require('./utils/indexlessBottles');(async()=>{let reads=0;const rpc={getChainId:async()=>137,readContract:async()=>{reads++;return 2n;}};await assert.rejects(assertIndexlessContract(rpc,'${fixture}'),/Amoy/);assert.equal(reads,0);rpc.getChainId=async()=>80002;await assertIndexlessContract(rpc,'${fixture}');assert.equal(reads,1);})().catch(e=>{console.error(e);process.exitCode=1;});`);
   assert.equal(r.status,0,r.stderr);
 });
+
+test('V3 explicit address and chain/version guards; conflicting version config is refused',()=>{
+  assert.deepEqual(read({NEXT_PUBLIC_ECHOES_NETWORK:'amoy',NEXT_PUBLIC_AMOY_OCEAN_V3_ADDRESS:fixture,NEXT_PUBLIC_OCEAN_V2_ADDRESS:legacy}),{id:80002,explorer:'https://amoy.polygonscan.com',version:3,address:fixture});
+  assert.equal(read({NEXT_PUBLIC_OCEAN_V3_ADDRESS:fixture}).version,3);
+  assert.equal(read({NEXT_PUBLIC_AMOY_OCEAN_V3_ADDRESS:fixture}).version,1);
+  assert.notEqual(child({NEXT_PUBLIC_OCEAN_V2_ADDRESS:fixture,NEXT_PUBLIC_OCEAN_V3_ADDRESS:legacy},`require('./constants/contracts')`).status,0);
+  const r=child({NEXT_PUBLIC_ECHOES_NETWORK:'amoy',NEXT_PUBLIC_AMOY_OCEAN_V3_ADDRESS:fixture},`const assert=require('node:assert/strict');const {assertIndexlessContract,readIndexlessOwnedPage}=require('./utils/indexlessBottles');(async()=>{const z='0x0000000000000000000000000000000000000000';let v=2n,claimedAt=1n;const rpc={getChainId:async()=>80002,readContract:async ({functionName})=>functionName==='version'?v:[[{tokenId:0n,creator:z,claimedAt,tokenURI:'test'}],1n,1n]};await assert.rejects(assertIndexlessContract(rpc,'${fixture}'),/V3/);v=3n;await assertIndexlessContract(rpc,'${fixture}');assert.equal((await readIndexlessOwnedPage(rpc,'${fixture}','${fixture}',0n,1n)).items[0].generated,true);claimedAt=0n;await assert.rejects(readIndexlessOwnedPage(rpc,'${fixture}','${fixture}',0n,1n),/不正/);})().catch(e=>{console.error(e);process.exitCode=1;});`);
+  assert.equal(r.status,0,r.stderr);
+});
