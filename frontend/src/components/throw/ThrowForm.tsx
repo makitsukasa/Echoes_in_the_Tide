@@ -80,13 +80,12 @@ export const ThrowForm = () => {
         image: '',
       };
 
-      if (filebaseConfig) {
-        if (image) {
-          const imageCID = await uploadImageToFilebase(image, filebaseConfig);
-          metadata.image = imageCID ?? '';
-        }
+      if (image && filebaseConfig) {
+        metadata.image = await uploadImageToFilebase(image, filebaseConfig);
         uri = await uploadMetadataToFilebase(metadata, filebaseConfig);
       } else {
+        // Text-only bottles must not depend on optional image storage,
+        // even for returning users with an unlocked Filebase configuration.
         const metadataJson = JSON.stringify(metadata);
         const utf8Bytes = new TextEncoder().encode(metadataJson);
         const base64String = Base64.fromUint8Array(utf8Bytes);
