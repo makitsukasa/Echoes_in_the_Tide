@@ -5,6 +5,7 @@ import { OCEAN_CONTRACT_VERSION } from '../constants/contracts';
 export const INDEXLESS_ABI = parseAbi([
   'function version() view returns (uint256)',
   'function generatedMessage(uint256 seed) pure returns (string)',
+  'function GENERATED_VARIANTS() view returns (uint256)',
   'function bottle() view returns (address)',
   'function eligibleDriftingCount(address viewer) view returns (uint256)',
   'function ownedPage(address owner, uint256 cursor, uint256 limit) view returns ((uint256 tokenId, address creator, uint256 claimedAt, string tokenURI)[] items, uint256 total, uint256 nextCursor)',
@@ -42,7 +43,7 @@ type ContractItem = { tokenId: bigint; creator: Address; claimedAt: bigint; toke
 
 function normalize(item: ContractItem): IndexedBottle {
   const generated = item.creator.toLowerCase() === zeroAddress;
-  if ((generated && (OCEAN_CONTRACT_VERSION !== 3 || item.claimedAt === BigInt(0))) || item.claimedAt > BigInt(Number.MAX_SAFE_INTEGER)) {
+  if ((generated && (OCEAN_CONTRACT_VERSION < 3 || item.claimedAt === BigInt(0))) || item.claimedAt > BigInt(Number.MAX_SAFE_INTEGER)) {
     throw new Error('小瓶の記録が不正です');
   }
   return { id: item.tokenId.toString(), creator: item.creator, claimedAt: Number(item.claimedAt), tokenURI: item.tokenURI, ...(generated ? { generated: true } : {}) };
@@ -93,7 +94,7 @@ export function createIndexSampler(total: bigint, choose = uniformBelow) {
 export async function assertIndexlessContract(client: PublicClient, ocean: Address, blockNumber?: bigint) {
   if (await client.getChainId() !== ECHOES_CHAIN.id) throw new Error(`${ECHOES_CHAIN_LABEL}以外の読み取り先は利用できません`);
   const version = await client.readContract({ address: ocean, abi: INDEXLESS_ABI, functionName: 'version', blockNumber });
-  const expected = OCEAN_CONTRACT_VERSION === 3 ? 3 : 2;
+  const expected = OCEAN_CONTRACT_VERSION >= 2 ? OCEAN_CONTRACT_VERSION : 2;
   if (version !== BigInt(expected)) throw new Error('指定されたアドレスはOcean V' + expected + 'ではありません');
 }
 

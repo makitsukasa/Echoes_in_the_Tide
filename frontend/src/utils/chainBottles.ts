@@ -149,8 +149,19 @@ export function eligibleOcean(bottles: readonly ChainBottle[], creators: Readonl
 }
 
 export async function readGeneratedMessage(seed: number): Promise<string> {
-  if (OCEAN_CONTRACT_VERSION !== 3 || !Number.isInteger(seed) || seed < 0 || seed >= 512) throw new Error('生成小瓶を利用できません');
+  if (OCEAN_CONTRACT_VERSION < 3 || !Number.isInteger(seed) || seed < 0 || seed >= 512) throw new Error('生成小瓶を利用できません');
   const blockNumber = await client.getBlockNumber();
   await assertIndexlessContract(client, ocean, blockNumber);
   return client.readContract({ address: ocean, abi: INDEXLESS_ABI, functionName: 'generatedMessage', args: [BigInt(seed)], blockNumber });
+}
+
+// Existing V3 has 512 fixed variants; V4 advertises its independently written
+// catalogue size. Confirm the selected contract, then read the count directly.
+export async function readGeneratedVariantCount(): Promise<number> {
+  if (OCEAN_CONTRACT_VERSION === 3) return 512;
+  if (OCEAN_CONTRACT_VERSION < 3) throw new Error('生成小瓶を利用できません');
+  await assertIndexlessContract(client,ocean);
+  const count=await client.readContract({address:ocean,abi:INDEXLESS_ABI,functionName:'GENERATED_VARIANTS'});
+  if(count<BigInt(2)||count>BigInt(512))throw new Error('小瓶の件数が不正です');
+  return Number(count);
 }

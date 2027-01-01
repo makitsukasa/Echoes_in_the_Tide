@@ -1,6 +1,6 @@
 import { useState, useRef } from 'react';
 import { OCEAN_CONTRACT_VERSION } from '../constants/contracts';
-import { readGeneratedMessage } from '../utils/chainBottles';
+import { readGeneratedMessage, readGeneratedVariantCount } from '../utils/chainBottles';
 import { uniformBelow } from '../utils/indexlessBottles';
 import { toast } from 'sonner';
 import { ECHOES_EXPLORER } from '../constants/network';
@@ -29,7 +29,7 @@ export default function Home() {
   const [sampleLoading, setSampleLoading] = useState(false);
   const lastSeed = useRef(-1);
   const sampleRequest = useRef(0);
-  const generatedEnabled = OCEAN_CONTRACT_VERSION === 3;
+  const generatedEnabled = OCEAN_CONTRACT_VERSION >= 3;
   const canShowSample = !error && !isLoading && !warning && !uncertainHash && !isClaiming && bottles.length === 0;
   const basePath = process.env.NEXT_PUBLIC_BASE_PATH || '';
   const closeSample = () => { ++sampleRequest.current; setSample(null); setSampleLoading(false); };
@@ -38,7 +38,8 @@ export default function Home() {
     setSampleLoading(true);
     try {
       // Draw again without repeating the preceding choice.
-      const variants = generatedEnabled ? 512 : 4;
+      const variants = generatedEnabled ? await readGeneratedVariantCount() : 4;
+      if (lastSeed.current >= variants) lastSeed.current = -1;
       let seed = Number(uniformBelow(BigInt(lastSeed.current < 0 ? variants : variants - 1)));
       if (lastSeed.current >= 0 && seed >= lastSeed.current) ++seed;
       lastSeed.current = seed;

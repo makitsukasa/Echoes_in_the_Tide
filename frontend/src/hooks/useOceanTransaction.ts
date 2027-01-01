@@ -59,7 +59,7 @@ export function useOceanTransaction() {
   }, [address, pendingHash, client, isLoading]);
 
   async function execute(action: { type: 'mint'; uri: string } | { type: 'claim'; id: string } | { type: 'generated'; seed: number }) {
-    if (action.type === 'generated' && (OCEAN_CONTRACT_VERSION !== 3 || !Number.isInteger(action.seed) || action.seed < 0 || action.seed >= 512)) throw new Error('生成小瓶を利用できません');
+    if (action.type === 'generated' && (OCEAN_CONTRACT_VERSION < 3 || !Number.isInteger(action.seed) || action.seed < 0 || action.seed >= 512)) throw new Error('生成小瓶を利用できません');
     if (busy.current) throw new Error('処理中です');
     if (!isConnected || !address) { toast.error('ウォレットを接続してください'); throw new Error('not connected'); }
     // Upload/signature preparation can outlive the render that initiated it.

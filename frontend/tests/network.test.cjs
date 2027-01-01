@@ -36,3 +36,11 @@ test('V3 explicit address and chain/version guards; conflicting version config i
   const r=child({NEXT_PUBLIC_ECHOES_NETWORK:'amoy',NEXT_PUBLIC_AMOY_OCEAN_V3_ADDRESS:fixture},`const assert=require('node:assert/strict');const {assertIndexlessContract,readIndexlessOwnedPage}=require('./utils/indexlessBottles');(async()=>{const z='0x0000000000000000000000000000000000000000';let v=2n,claimedAt=1n;const rpc={getChainId:async()=>80002,readContract:async ({functionName})=>functionName==='version'?v:[[{tokenId:0n,creator:z,claimedAt,tokenURI:'test'}],1n,1n]};await assert.rejects(assertIndexlessContract(rpc,'${fixture}'),/V3/);v=3n;await assertIndexlessContract(rpc,'${fixture}');assert.equal((await readIndexlessOwnedPage(rpc,'${fixture}','${fixture}',0n,1n)).items[0].generated,true);claimedAt=0n;await assert.rejects(readIndexlessOwnedPage(rpc,'${fixture}','${fixture}',0n,1n),/不正/);})().catch(e=>{console.error(e);process.exitCode=1;});`);
   assert.equal(r.status,0,r.stderr);
 });
+
+test('V4 requires explicit address and exact version, without altering V3 selection',()=>{
+  assert.deepEqual(read({NEXT_PUBLIC_ECHOES_NETWORK:'amoy',NEXT_PUBLIC_AMOY_OCEAN_V4_ADDRESS:fixture}),{id:80002,explorer:'https://amoy.polygonscan.com',version:4,address:fixture});
+  assert.equal(read({NEXT_PUBLIC_AMOY_OCEAN_V4_ADDRESS:fixture}).version,1);
+  assert.notEqual(child({NEXT_PUBLIC_ECHOES_NETWORK:'amoy',NEXT_PUBLIC_AMOY_OCEAN_V3_ADDRESS:fixture,NEXT_PUBLIC_AMOY_OCEAN_V4_ADDRESS:fixture},'require("./constants/contracts")').status,0);
+  const r=child({NEXT_PUBLIC_ECHOES_NETWORK:'amoy',NEXT_PUBLIC_AMOY_OCEAN_V4_ADDRESS:fixture},`const assert=require('node:assert/strict');const {assertIndexlessContract}=require('./utils/indexlessBottles');(async()=>{let version=3n;const rpc={getChainId:async()=>80002,readContract:async()=>version};await assert.rejects(assertIndexlessContract(rpc,'${fixture}'),/V4/);version=4n;await assertIndexlessContract(rpc,'${fixture}');})().catch(e=>{console.error(e);process.exitCode=1;});`);
+  assert.equal(r.status,0,r.stderr);
+});
