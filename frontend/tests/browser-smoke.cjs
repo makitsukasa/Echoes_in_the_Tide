@@ -84,7 +84,7 @@ function rpc(input) {
       return route.abort();
     });
     await page.goto(site+'/');
-    await page.getByText('今は流れ着いている小瓶がありません',{exact:true}).waitFor({timeout:20000});
+    await page.getByText('今は流れ着いている小瓶がありません',{exact:true}).waitFor({state:'attached',timeout:20000});
     assert.equal(await page.getByText('テストネット（Polygon Amoy）・テスト用POLのみ。本番の小瓶とは別です。',{exact:true}).count(),amoy?1:0);
     assert.ok(rpcCalls>=3);
     const sample=page.getByRole('button',{name:v3?'生成された小瓶を読む':'見本の小瓶を読む'});

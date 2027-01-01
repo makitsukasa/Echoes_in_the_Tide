@@ -57,37 +57,37 @@ export default function Home() {
   }
 
   return (
-    <div className="min-h-screen bg-gray-100">
+    <div className="flex flex-1 flex-col bg-gray-100">
       <Navbar />
-      <main className="relative h-[calc(100vh-4rem)] overflow-hidden">
+      <main className="relative flex-1 min-h-0 overflow-hidden">
         <div
-          className="absolute inset-0 bg-cover bg-center"
+          className="absolute inset-0 bg-cover bg-bottom"
           style={{ backgroundImage: `url(${basePath}/ocean.webp)` }}
         />
 
         <button
           onClick={() => { closeSample(); reload(); }}
           disabled={isLoading || isClaiming}
-          className="absolute top-4 right-4 z-10 px-3 py-1 bg-white/70 text-gray-700 text-sm rounded hover:bg-white/90 disabled:opacity-50"
+          aria-label="読み込み直す" title="読み込み直す" className="absolute top-4 right-4 z-10 p-2 bg-white/50 text-gray-700 rounded-full hover:bg-white/90 disabled:opacity-50"
         >
-          読み込み直す
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M5 10a8 8 0 0 1 14-3l1 5M19 14a8 8 0 0 1-14 3l-1-5"/></svg>
         </button>
 
-        <div className="absolute top-16 left-3 right-3 bg-white/90 rounded p-3 text-sm text-gray-700" role="status">
+        {(uncertainHash || error || warning) && <div className="absolute top-16 left-3 right-3 bg-white/90 rounded p-3 text-sm text-gray-700" role="status">
           {uncertainHash && !isClaiming ? <>取引結果未確認。再送せず<a className="underline" href={`${ECHOES_EXPLORER}/tx/${uncertainHash}`} target="_blank" rel="noreferrer">取引を確認</a>してください。</>
             : error ? '海の状態を取得できません。読み込み直してください。'
             : warning ? warning
-            : '海に流れ着いた小瓶を眺めてみましょう。拾う・流す操作にはウォレットとガス代が必要です。'}
-        </div>
-        <div className="absolute bottom-10 left-0 right-0 flex justify-center gap-2 sm:gap-12 px-2">
+            : null}
+        </div>}
+        <div className="absolute bottom-[5%] left-0 right-0 flex justify-center gap-2 sm:gap-12 px-2">
           {error ? (
             <p className="text-white drop-shadow">読み込みに失敗しました</p>
           ) : isLoading ? (
             <p className="text-white drop-shadow">読み込み中...</p>
           ) : bottles.length === 0 ? (
             <div className="flex flex-col items-center gap-3">
-              <p className="text-white drop-shadow">{warning ? "表示できる小瓶を確認できませんでした" : "今は流れ着いている小瓶がありません"}</p>
-              {canShowSample && <button type="button" onClick={openSample} disabled={sampleLoading} className="px-4 py-2 rounded bg-white/90 text-gray-700 disabled:opacity-50">{sampleLoading ? "読み込み中…" : generatedEnabled ? "生成された小瓶を読む" : "見本の小瓶を読む"}</button>}
+              <p className={warning ? "text-white drop-shadow" : "sr-only"}>{warning ? "表示できる小瓶を確認できませんでした" : "今は流れ着いている小瓶がありません"}</p>
+              {canShowSample && <button type="button" onClick={openSample} disabled={sampleLoading} aria-busy={sampleLoading} aria-label={generatedEnabled ? "生成された小瓶を読む" : "見本の小瓶を読む"} className="cursor-pointer transition-transform hover:scale-110 disabled:opacity-50"><img src={`${basePath}/bottle.webp`} alt="" className="w-24 h-24 sm:w-32 sm:h-32 object-contain drop-shadow-lg -rotate-12" /></button>}
             </div>
           ) : (
             bottles.map((bottle, index) => (

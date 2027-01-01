@@ -1,6 +1,6 @@
 // These are public, read-only gateways. No storage keys are needed by readers.
 // Only known IPFS URLs are retried; arbitrary HTTPS resources remain as supplied.
-const GATEWAYS = ['https://ipfs.io/ipfs/', 'https://ipfs.filebase.io/ipfs/', 'https://gateway.pinata.cloud/ipfs/'];
+const GATEWAYS = ['https://ipfs.filebase.io/ipfs/', 'https://gateway.pinata.cloud/ipfs/', 'https://ipfs.io/ipfs/'];
 
 export function gatewayCandidates(value: unknown): string[] {
   if (typeof value !== 'string') return [];

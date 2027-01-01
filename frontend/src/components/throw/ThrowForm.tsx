@@ -137,15 +137,15 @@ export const ThrowForm = () => {
         onImageChange={handleImageChange}
       />
 
-      <p className="text-sm text-gray-600">小瓶の本文と画像は公開され、チェーンへの記録は取り消せません。個人情報は入れないでください。送信にはガス代が必要です。</p>
+      <p className="text-xs text-gray-500">公開された内容は削除できません。</p>
       {uncertainHash && !isLoading && !isUploading && <p role="alert" className="text-sm text-red-700">取引結果未確認です。再送せず<a className="underline" href={`${ECHOES_EXPLORER}/tx/${uncertainHash}`} target="_blank" rel="noreferrer">取引を確認</a>してください。</p>}
       <div className="flex justify-center">
         <button
           type="submit"
           className="px-6 py-3 bg-blue-500 text-white font-medium rounded-md hover:bg-blue-600 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 disabled:opacity-50"
-          disabled={isLoading || isUploading || !!uncertainHash}
+          disabled={isLoading || isUploading || !!uncertainHash} aria-busy={isLoading || isUploading}
         >
-          {isUploading || isLoading ? "取引処理中…" : "小瓶を流す"}
+          送信
         </button>
       </div>
     </form>

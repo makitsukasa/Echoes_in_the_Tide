@@ -24,3 +24,6 @@ body {
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
 }
+
+/* The sea fills the actual remaining viewport, including the testnet banner. */
+#__next { min-height: 100dvh; display: flex; flex-direction: column; }

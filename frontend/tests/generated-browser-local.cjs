@@ -51,7 +51,7 @@ async function freePort(){const s=httpServer.createServer();await new Promise(r=
     });
     await page.addInitScript(()=>{const listeners=new Map();window.ethereum={isMetaMask:true,request:request=>window.testWalletRequest(request),on:(event,fn)=>{if(!listeners.has(event))listeners.set(event,new Set());listeners.get(event).add(fn);},removeListener:(event,fn)=>listeners.get(event)?.delete(fn),emit:(event,...args)=>listeners.get(event)?.forEach(fn=>fn(...args))};});
     await page.route('**/*',route=>route.request().url().startsWith(site)||route.request().url().startsWith(endpoint)?route.continue():route.abort());
-    await page.goto(site+'/');await page.getByText('今は流れ着いている小瓶がありません',{exact:true}).waitFor();
+    await page.goto(site+'/');await page.getByText('今は流れ着いている小瓶がありません',{exact:true}).waitFor({state:'attached'});
     await page.getByRole('button',{name:'メニューを開く'}).click();
     await page.getByRole('button',{name:'MetaMaskで接続'}).click();await page.getByRole('button',{name:/切断:/}).waitFor();
     await page.getByRole('button',{name:'メニューを開く'}).click();

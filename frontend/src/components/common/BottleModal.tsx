@@ -18,6 +18,7 @@ interface BottleModalProps {
 }
 
 export default function BottleModal({ bottle, sampleMessage, generatedPreview = false, onClaimGenerated, onClose, showClaimButton = false, isConnected = false, onClaim, claimDisabled = false, isClaiming = false, isWrongChain = false }: BottleModalProps) {
+  const basePath = process.env.NEXT_PUBLIC_BASE_PATH || "";
   const title = generatedPreview || bottle?.generated ? "生成された小瓶" : sampleMessage ? "見本の小瓶" : "小瓶の中身";
   const handleModalClick = (e: MouseEvent) => {
     if (!isClaiming && e.target === e.currentTarget) {
@@ -32,7 +33,7 @@ export default function BottleModal({ bottle, sampleMessage, generatedPreview = 
     >
       <div role="dialog" aria-modal="true" aria-label={title} className="bg-white rounded-lg p-6 max-w-md w-full shadow-xl max-h-[90vh] overflow-auto">
         <h2 className="text-xl font-bold mb-4">{title}</h2>
-        {generatedPreview ? <p className="text-sm text-gray-600 mb-3">自動生成のメッセージです。拾うとウォレットに記録されます（ガス代が必要です）。</p> : sampleMessage && <p className="text-sm text-gray-600 mb-3">見本・実際の海の小瓶ではありません</p>}
+        {generatedPreview ? <p className="text-sm text-gray-600 mb-3">自動生成</p> : sampleMessage && <p className="text-sm text-gray-600 mb-3">見本・実際の海の小瓶ではありません</p>}
         <p className="text-gray-700 mb-4 whitespace-pre-wrap break-words">{sampleMessage || bottle?.description || "メッセージの内容を取得できませんでした。"}</p>
         {bottle?.image ? (
           <BottleImage key={bottle.image}
@@ -40,7 +41,7 @@ export default function BottleModal({ bottle, sampleMessage, generatedPreview = 
             alt="小瓶の中身"
             className="w-full h-48 object-contain rounded-lg"
           />
-        ) : null}
+        ) : <img src={`${basePath}/bottle.webp`} alt="小瓶" className="w-full h-48 object-contain rounded-lg" />}
         <div className="mt-4 flex flex-col gap-2">
           <div className="flex justify-between items-center">
             {!sampleMessage && bottle?.timestamp && (
@@ -49,10 +50,10 @@ export default function BottleModal({ bottle, sampleMessage, generatedPreview = 
             {((!sampleMessage && bottle && showClaimButton) || (generatedPreview && onClaimGenerated)) && (
               <button
                 onClick={() => { if (!isConnected) return; if (generatedPreview) onClaimGenerated?.(); else if (bottle) onClaim?.(bottle); }}
-                disabled={!isConnected || claimDisabled}
+                disabled={!isConnected || claimDisabled} aria-busy={isClaiming}
                 className="px-4 py-2 bg-green-600 text-white rounded-md hover:bg-green-700 transition-colors duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                {isClaiming ? '取引確認中…' : !isConnected ? 'ウォレットを接続してください' : isWrongChain ? `${ECHOES_CHAIN_LABEL} に切り替えてください` : '拾う'}
+                {!isConnected ? 'ウォレットを接続してください' : isWrongChain ? `${ECHOES_CHAIN_LABEL} に切り替えてください` : '拾う'}
               </button>
             )}
             <button

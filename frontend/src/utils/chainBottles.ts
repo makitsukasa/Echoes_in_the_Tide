@@ -25,8 +25,8 @@ export const echoesTransport = () => {
   // It must never fall through to a live network.
   if (configured) return http(configured, { timeout: 8000, retryCount: 0 });
   if (IS_AMOY) return fallback([
-    http('https://polygon-amoy.drpc.org', { timeout: 8000, retryCount: 0 }),
-    http('https://polygon-amoy-bor-rpc.publicnode.com', { timeout: 8000, retryCount: 0 }),
+    http('https://polygon-amoy-bor-rpc.publicnode.com', { timeout: 15000, retryCount: 0 }),
+    http('https://polygon-amoy.drpc.org', { timeout: 15000, retryCount: 0 }),
   ], { retryCount: 0 });
   return fallback([
     http('https://polygon-bor-rpc.publicnode.com', { timeout: 8000, retryCount: 0 }),

@@ -25,7 +25,7 @@ test('metadata uses UTF-8 and legacy messages; no executable HTML or JS image UR
   const uri = 'data:application/json;base64,'+Buffer.from(JSON.stringify(data),'utf8').toString('base64');
   const result = await fetchBottleMetadata(uri);
   assert.equal(result.description, data.description);
-  assert.equal(result.image,'https://ipfs.io/ipfs/cid');
+  assert.equal(result.image,'https://ipfs.filebase.io/ipfs/cid');
   assert.equal(result.html,undefined);
   assert.equal(decodeMetadata({message:'hello',image:'javascript:alert(1)'}).description,'hello');
   assert.equal(decodeMetadata({image:'javascript:alert(1)'}).image,undefined);
@@ -84,8 +84,8 @@ test('metadata falls back to another public IPFS gateway after 429; HTTPS remain
     };
     const m=await fetchBottleMetadata('ipfs://fixture-meta');
     assert.equal(m.description,'画像投稿の試験');
-    assert.deepEqual(calls,['https://ipfs.io/ipfs/fixture-meta','https://ipfs.filebase.io/ipfs/fixture-meta']);
-    assert.deepEqual(gatewayCandidates(m.image),['https://ipfs.io/ipfs/fixture-image','https://ipfs.filebase.io/ipfs/fixture-image','https://gateway.pinata.cloud/ipfs/fixture-image']);
+    assert.deepEqual(calls,['https://ipfs.filebase.io/ipfs/fixture-meta','https://gateway.pinata.cloud/ipfs/fixture-meta']);
+    assert.deepEqual(gatewayCandidates(m.image),['https://ipfs.filebase.io/ipfs/fixture-image','https://gateway.pinata.cloud/ipfs/fixture-image','https://ipfs.io/ipfs/fixture-image']);
     assert.deepEqual(gatewayCandidates('https://other.example/image.png'),['https://other.example/image.png']);
     assert.deepEqual(gatewayCandidates('javascript:alert(1)'),[]);
     assert.deepEqual(gatewayCandidates('ipfs://../bad'),[]);

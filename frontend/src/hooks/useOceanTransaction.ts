@@ -75,8 +75,10 @@ export function useOceanTransaction() {
     setLoading(true);
     let hash: Hash | undefined;
     let replaced = false;
+    let verifying = true;
     try {
       if (OCEAN_CONTRACT_VERSION >= 2) await assertIndexlessContract(client, OCEAN_CONTRACT_ADDRESS as `0x${string}`);
+      verifying = false;
       const args = { address: OCEAN_CONTRACT_ADDRESS as `0x${string}`, abi: OCEAN_ABI, chainId: ECHOES_CHAIN.id, account: address } as const;
       hash = action.type === 'mint'
         ? await writeContractAsync({ ...args, functionName: 'mintAndAssign', args: [action.uri] })
@@ -97,17 +99,32 @@ export function useOceanTransaction() {
       if (receipt.status !== 'success') throw new Error('Transaction reverted');
       toast.success(action.type === 'mint' ? '小瓶を流しました！' : '小瓶を拾いました！');
     } catch (err) {
-      const msg = err instanceof Error ? err.message.toLowerCase() : '';
+      const causes: string[] = [];
+      let cause: unknown = err;
+      for (let i = 0; i < 5 && cause && typeof cause === 'object'; ++i) {
+        const e = cause as {message?: string; shortMessage?: string; details?: string; code?: number; cause?: unknown};
+        causes.push(e.message || '', e.shortMessage || '', e.details || '', String(e.code || ''));
+        cause = e.cause;
+      }
+      const msg = causes.join(' ').toLowerCase();
       if (hash) {
         toast.error('取引の送信後、結果を確認できませんでした。再送せずウォレットで確認してください。');
+      } else if (msg.includes('insufficient funds') || msg.includes('insufficient balance')) {
+        toast.error('ガス代に必要なPOLが不足しています');
+      } else if (verifying) {
+        toast.error('海の接続確認に失敗しました。時間をおいて再試行してください。');
       } else if ((msg.includes('not drifting in the ocean') || msg.includes('notdrifting'))) {
         toast.error('すでに誰かに拾われました');
       } else if (msg.includes('realbottleavailable')) {
         toast.error('流れ着いた小瓶があります。読み込み直してください。');
       } else if (msg.includes('ownbottle')) {
         toast.error('自分が流した小瓶は拾えません');
-      } else if (msg.includes('user rejected') || msg.includes('user denied') || msg.includes('replaced or cancelled')) {
+      } else if (msg.includes('user rejected') || msg.includes('user denied') || msg.includes('4001') || msg.includes('replaced or cancelled')) {
         toast.error('トランザクションは実行されませんでした');
+      } else if (msg.includes('timeout') || msg.includes('rpc request failed') || msg.includes('network error') || msg.includes('fetch failed')) {
+        toast.error('通信エラー。ウォレットで送信状況をご確認ください。');
+      } else if (msg.includes('transaction reverted')) {
+        toast.error('取引が失敗しました。ウォレットで詳細をご確認ください。');
       } else {
         toast.error(action.type === 'mint' ? '小瓶を流せませんでした' : '小瓶を拾えませんでした');
       }

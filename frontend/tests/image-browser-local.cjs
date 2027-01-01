@@ -53,7 +53,7 @@ async function freePort(){const s=httpServer.createServer();await new Promise(r=
     });
     await page.addInitScript(()=>{const listeners=new Map();window.ethereum={isMetaMask:true,request:request=>window.testWalletRequest(request),on:(event,fn)=>{if(!listeners.has(event))listeners.set(event,new Set());listeners.get(event).add(fn);},removeListener:(event,fn)=>listeners.get(event)?.delete(fn),emit:(event,...args)=>listeners.get(event)?.forEach(fn=>fn(...args))};});
     const caption='画像投稿の試験です。海からこんにちは🌊';
-    const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGMQLj4BAAHrAU8QaMc+AAAAAElFTkSuQmCC','base64');
+    const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAIAAAABQCAIAAABeYuqzAAABU0lEQVR4nO3awQnCQBBA0Y2kHguyBwVb8WgBtmAfdmAnXgSJUTE7Az8w/x9F1jDP7CJm2F/vzbg29AVUTwA4AeAEgBMATgA4AeAEgBvpC1hvp+1l/uLhtsv9lMFfwm99nPu8LAm3oEl/Tn/RO38nwKulM00xEOBZ3zTjBgK0Fptj0ECAhG9xZIXqAFlnafc61QHwBIArDZC1/0RWKw2whgSAEwBOADgB4ASAKw2Q++9K32qlAdaQAHDVAbJ2oe51qgO0DIPICgK0Fptg0E+AZ31zjN89ArxaOs2U80OASf/PNOv09sGsr/lkXIncguAEgBMATgA4AeAEgBMATgA4AeAEgBMAbjy2M30NpfMOgBMATgA4AeAEgBMATgA4AeAEgBMATgA4AeAEgBMATgA4AeAEgBMATgA4AeAEgBMATgA4AeAEgBMATgA4AeAEgBMATgC4Bw+EPMALIfx4AAAAAElFTkSuQmCC','base64');
     const auth='fixture-not-a-real-filebase-token', blobs=new Map(), uploads=[];
     function cid(data){const bytes=Buffer.concat([Buffer.from([1,0x55,0x12,32]),createHash('sha256').update(data).digest()]);const alphabet='abcdefghijklmnopqrstuvwxyz234567';let v=0,bits=0,result='b';for(const byte of bytes){v=(v<<8)|byte;bits+=8;while(bits>=5){bits-=5;result+=alphabet[(v>>>bits)&31];}}if(bits)result+=alphabet[(v<<(5-bits))&31];return result;}
     let failMetadata=true;
@@ -72,11 +72,11 @@ async function freePort(){const s=httpServer.createServer();await new Promise(r=
         else {assert.equal(header.includes('filename="0.json"'),true);const m=JSON.parse(payload.toString());assert.deepEqual(m,{name:'Echoes in the Tide',description:caption,image:'ipfs://'+cid(png)});if(failMetadata)return route.fulfill({status:503,headers:cors,body:'fixture failure'});}
         const hash=cid(payload);blobs.set(hash,{payload,type:isImage?'image/png':'application/json'});return route.fulfill({status:200,headers:cors,contentType:'application/json',body:JSON.stringify({Hash:hash})});
       }
-      if(url.startsWith('https://ipfs.io/ipfs/')){const hit=blobs.get(url.split('/').pop());assert.ok(hit);return route.fulfill({status:200,headers:cors,contentType:hit.type,body:hit.payload});}
+      if(['https://ipfs.io/ipfs/','https://ipfs.filebase.io/ipfs/','https://gateway.pinata.cloud/ipfs/'].some(prefix=>url.startsWith(prefix))){const hit=blobs.get(url.split('/').pop());assert.ok(hit);return route.fulfill({status:200,headers:cors,contentType:hit.type,body:hit.payload});}
       return url.startsWith(site)||url.startsWith(endpoint)||url.startsWith('blob:')?route.continue():route.abort();
     }
     await page.route('**/*',fixture);
-    await page.goto(site+'/');await page.getByText('今は流れ着いている小瓶がありません',{exact:true}).waitFor();
+    await page.goto(site+'/');await page.getByText('今は流れ着いている小瓶がありません',{exact:true}).waitFor({state:'attached'});
     await page.getByRole('button',{name:'メニューを開く'}).click();
     await page.getByRole('button',{name:'MetaMaskで接続'}).click();await page.getByRole('button',{name:/切断:/}).waitFor();
     await page.getByRole('link',{name:'設定',exact:true}).filter({visible:true}).click();
@@ -89,11 +89,11 @@ async function freePort(){const s=httpServer.createServer();await new Promise(r=
     await page.getByLabel('メッセージ',{exact:true}).fill(caption);
     await page.locator('input[type=file]').setInputFiles({name:'fixture.png',mimeType:'image/png',buffer:png});
     assert.ok(await page.getByAltText('preview').isVisible());
-    await page.getByRole('button',{name:'小瓶を流す',exact:true}).click();
+    await page.getByRole('button',{name:'送信',exact:true}).click();
     await page.getByText('メタデータのアップロードに失敗しました',{exact:true}).waitFor();
     assert.deepEqual(uploads,['image','metadata']);assert.equal(sends.length,0);
     failMetadata=false;
-    await page.getByRole('button',{name:'小瓶を流す',exact:true}).click();
+    await page.getByRole('button',{name:'送信',exact:true}).click();
     await page.getByText('小瓶を流しました！',{exact:true}).waitFor({timeout:20000});
     assert.deepEqual(uploads,['image','metadata','image','metadata']);
     assert.equal(sends.length,1);
@@ -104,8 +104,21 @@ async function freePort(){const s=httpServer.createServer();await new Promise(r=
     await guest.goto(site+'/');
     await guest.getByRole('button',{name:'小瓶の中身を見る'}).click();
     const modal=guest.getByRole('dialog',{name:'小瓶の中身'});await modal.getByText(caption,{exact:true}).waitFor();
-    const pic=modal.getByAltText('小瓶の中身');await pic.waitFor();await pic.evaluate(img=>img.decode());assert.equal(await pic.evaluate(img=>img.naturalWidth),1);
+    const pic=modal.getByAltText('小瓶の中身');await pic.waitFor();await pic.evaluate(img=>img.decode());assert.equal(await pic.evaluate(img=>img.naturalWidth),128);assert.equal(await pic.evaluate(img=>img.naturalHeight),80);
     assert.ok(await modal.getByRole('button',{name:'ウォレットを接続してください'}).isDisabled());
+    await page.getByRole('button',{name:'メニューを開く'}).click();
+    await page.getByRole('link',{name:'小瓶を流す',exact:true}).filter({visible:true}).click();
+    await page.getByLabel('メッセージ',{exact:true}).fill('テキストだけの投稿');
+    await page.getByRole('button',{name:'送信',exact:true}).click();
+    await page.getByText('小瓶を流しました！',{exact:true}).waitFor({timeout:20000});
+    for(let i=0;sends.length<2 && i<100;i++)await sleep(100);
+    assert.equal(sends.length,2);
+    for(let i=0;i<100;i++){if(await client.readContract({address:registry,abi:b.abi,functionName:'nextTokenId'})===2n)break;await sleep(100);}
+    assert.deepEqual(uploads,['image','metadata','image','metadata']);
+    const textUri=await client.readContract({address:registry,abi:b.abi,functionName:'tokenURI',args:[1n]});
+    assert.ok(textUri.startsWith('data:application/json;base64,'));
+    assert.equal(JSON.parse(Buffer.from(textUri.split(',')[1],'base64').toString()).description,'テキストだけの投稿');
+    console.log('PASS text-only browser mint with unlocked Filebase: no upload, actual local receipt and metadata.');
     console.log('PASS actual app UI: encrypted fixture token, PNG multipart+metadata, failed metadata prevents mint, retry success, local EVM tokenURI exact, anonymous guest Japanese caption and decoded image. Filebase/IPFS HTTP simulated.');
   }finally{if(browser)await browser.close();if(server)await new Promise(r=>server.close(r));evm.kill();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
