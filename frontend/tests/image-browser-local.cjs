@@ -1,0 +1,111 @@
+// Real application UI + local EVM, with a synthetic Filebase/IPFS HTTP fixture.
+// No live Filebase credentials, wallet key, or network; this is not a live upload test.
+const {chromium}=require('playwright');
+const {spawn}=require('node:child_process'),fs=require('node:fs'),httpServer=require('node:http'),path=require('node:path'),assert=require('node:assert/strict');
+const {createPublicClient,createWalletClient,http,decodeFunctionData}=require('viem');
+const {createHash}=require('node:crypto');
+const {polygonAmoy}=require('viem/chains');
+const base='/Echoes_in_the_Tide', alice='0x00000000000000000000000000000000000000a1',deployer='0x00000000000000000000000000000000000000d1';
+const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+const mime={'.html':'text/html','.js':'application/javascript','.json':'application/json','.css':'text/css','.webp':'image/webp','.svg':'image/svg+xml','.ico':'image/x-icon'};
+async function freePort(){const s=httpServer.createServer();await new Promise(r=>s.listen(0,'127.0.0.1',r));const p=s.address().port;await new Promise(r=>s.close(r));return p;}
+(async()=>{
+  const port=await freePort(),endpoint='http://127.0.0.1:'+port;
+  const evm=spawn(process.env.ANVIL_BIN||'anvil',['--host','127.0.0.1','--port',String(port),'--chain-id','80002','--accounts','0','--auto-impersonate'],{stdio:'ignore'});
+  let browser,server;
+  try {
+    const client=createPublicClient({chain:polygonAmoy,transport:http(endpoint,{retryCount:0,timeout:1500}),cacheTime:0});
+    let ready=false;for(let i=0;i<40;i++){try{ready=await client.getChainId()===80002;if(ready)break;}catch{}await sleep(100);}assert.ok(ready);
+    for(const account of [alice,deployer])await client.request({method:'anvil_setBalance',params:[account,'0x56BC75E2D63100000']});
+    const a=require('../..'+ '/contracts/out/OceanV3.sol/OceanV3.json'),b=require('../../contracts/out/BottleV2.sol/BottleV2.json');
+    const wallet=createWalletClient({account:deployer,chain:polygonAmoy,transport:http(endpoint)});
+    const deployed=await client.waitForTransactionReceipt({hash:await wallet.deployContract({abi:a.abi,bytecode:a.bytecode.object})});
+    const ocean=deployed.contractAddress;assert.ok(ocean);
+    // Build the actual application for the isolated contract, not a mocked UI.
+    const build=spawn('npm',['run','build','--','--webpack'],{env:{...process.env,NEXT_PUBLIC_BASE_PATH:base,NEXT_PUBLIC_ECHOES_NETWORK:'amoy',NEXT_PUBLIC_AMOY_OCEAN_V2_ADDRESS:'',NEXT_PUBLIC_AMOY_OCEAN_V3_ADDRESS:ocean,NEXT_PUBLIC_AMOY_RPC_URL:endpoint},stdio:'ignore'});
+    assert.equal(await new Promise((resolve,reject)=>{build.on('exit',resolve);build.on('error',reject);}),0,'static build failed');
+    const root=path.resolve('out');
+    server=httpServer.createServer((req,res)=>{let rel=new URL(req.url,'http://localhost').pathname.slice(base.length);let target=path.resolve(root,'.'+rel);
+      if(!target.startsWith(root+path.sep)&&target!==root){res.writeHead(403);res.end();return;}
+      if(fs.existsSync(target)&&fs.statSync(target).isDirectory())target=path.join(target,'index.html');
+      if(!fs.existsSync(target)&&fs.existsSync(target+'.html'))target+='.html';
+      if(!fs.existsSync(target)){res.writeHead(404);res.end();return;}
+      res.setHeader('Content-Type',mime[path.extname(target)]||'application/octet-stream');fs.createReadStream(target).pipe(res);
+    });
+    await new Promise(r=>server.listen(0,'127.0.0.1',r));
+    const site='http://127.0.0.1:'+server.address().port+base;
+    browser=await chromium.launch({headless:true,executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,args:['--no-sandbox']});
+    const page=await browser.newPage({viewport:{width:390,height:844}});const sends=[];let accountGranted=false;
+    await page.exposeFunction('testWalletRequest',async({method,params=[]})=>{
+      if(method==='eth_chainId')return '0x13882';
+      if(method==='net_version')return '80002';
+      if(method==='eth_accounts')return accountGranted?[alice]:[];
+      if(method==='eth_requestAccounts'){accountGranted=true;return [alice];}
+      if(method==='wallet_requestPermissions'){accountGranted=true;return [{parentCapability:'eth_accounts',caveats:[{type:'restrictReturnedAccounts',value:[alice]}]}];}
+      if(method==='wallet_getPermissions')return accountGranted?[{parentCapability:'eth_accounts',caveats:[{type:'restrictReturnedAccounts',value:[alice]}]}]:[];
+      if(method==='personal_sign')return '0x'+'ab'.repeat(65);
+      if(method==='eth_sendTransaction'){
+        assert.equal(params[0].from.toLowerCase(),alice.toLowerCase());assert.equal(params[0].to.toLowerCase(),ocean.toLowerCase());
+        const decoded=decodeFunctionData({abi:a.abi,data:params[0].data});assert.equal(decoded.functionName,'mintAndAssign');sends.push(decoded.args[0]);
+      }
+      assert.ok(/^eth_/.test(method),'unsupported test wallet request '+method);
+      try{return await client.request({method,params});}catch(e){console.log('local RPC error',method,e.shortMessage||e.message);throw e;}
+    });
+    await page.addInitScript(()=>{const listeners=new Map();window.ethereum={isMetaMask:true,request:request=>window.testWalletRequest(request),on:(event,fn)=>{if(!listeners.has(event))listeners.set(event,new Set());listeners.get(event).add(fn);},removeListener:(event,fn)=>listeners.get(event)?.delete(fn),emit:(event,...args)=>listeners.get(event)?.forEach(fn=>fn(...args))};});
+    const caption='画像投稿の試験です。海からこんにちは🌊';
+    const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGMQLj4BAAHrAU8QaMc+AAAAAElFTkSuQmCC','base64');
+    const auth='fixture-not-a-real-filebase-token', blobs=new Map(), uploads=[];
+    function cid(data){const bytes=Buffer.concat([Buffer.from([1,0x55,0x12,32]),createHash('sha256').update(data).digest()]);const alphabet='abcdefghijklmnopqrstuvwxyz234567';let v=0,bits=0,result='b';for(const byte of bytes){v=(v<<8)|byte;bits+=8;while(bits>=5){bits-=5;result+=alphabet[(v>>>bits)&31];}}if(bits)result+=alphabet[(v<<(5-bits))&31];return result;}
+    let failMetadata=true;
+    async function fixture(route){
+      const req=route.request(),url=req.url();
+      const cors={'access-control-allow-origin':'*','access-control-allow-methods':'POST, OPTIONS, GET','access-control-allow-headers':'authorization, content-type'};
+      if(url==='https://rpc.filebase.io/api/v0/add'){
+        if(req.method()==='OPTIONS')return route.fulfill({status:204,headers:cors});
+        assert.equal(req.method(),'POST');assert.equal(req.headers().authorization,'Bearer '+auth);
+        const contentType=req.headers()['content-type'],boundary=contentType.match(/boundary=(.+)/)[1];
+        const raw=req.postDataBuffer(),start=raw.indexOf(Buffer.from('\r\n\r\n'))+4,end=raw.lastIndexOf(Buffer.from('\r\n--'+boundary));
+        assert.ok(end>=start);const payload=raw.subarray(start,end),header=raw.subarray(0,start).toString();
+        const isImage=header.includes('filename="fixture.png"');
+        uploads.push(isImage?'image':'metadata');
+        if(isImage)assert.deepEqual(payload,png);
+        else {assert.equal(header.includes('filename="0.json"'),true);const m=JSON.parse(payload.toString());assert.deepEqual(m,{name:'Echoes in the Tide',description:caption,image:'ipfs://'+cid(png)});if(failMetadata)return route.fulfill({status:503,headers:cors,body:'fixture failure'});}
+        const hash=cid(payload);blobs.set(hash,{payload,type:isImage?'image/png':'application/json'});return route.fulfill({status:200,headers:cors,contentType:'application/json',body:JSON.stringify({Hash:hash})});
+      }
+      if(url.startsWith('https://ipfs.io/ipfs/')){const hit=blobs.get(url.split('/').pop());assert.ok(hit);return route.fulfill({status:200,headers:cors,contentType:hit.type,body:hit.payload});}
+      return url.startsWith(site)||url.startsWith(endpoint)||url.startsWith('blob:')?route.continue():route.abort();
+    }
+    await page.route('**/*',fixture);
+    await page.goto(site+'/');await page.getByText('今は流れ着いている小瓶がありません',{exact:true}).waitFor();
+    await page.getByRole('button',{name:'メニューを開く'}).click();
+    await page.getByRole('button',{name:'MetaMaskで接続'}).click();await page.getByRole('button',{name:/切断:/}).waitFor();
+    await page.getByRole('link',{name:'設定',exact:true}).filter({visible:true}).click();
+    await page.getByLabel('Filebase IPFS RPC API Key').fill(auth);
+    await page.getByRole('button',{name:'保存',exact:true}).click();
+    await page.getByText('このセッションで画像投稿を利用できます。',{exact:true}).waitFor();
+    const stored=await page.evaluate(()=>localStorage.getItem('encrypted-filebase-storage'));assert.ok(stored&&!stored.includes(auth)&&!stored.includes('ab'.repeat(65)));
+    await page.getByRole('button',{name:'メニューを開く'}).click();
+    await page.getByRole('link',{name:'小瓶を流す',exact:true}).filter({visible:true}).click();
+    await page.getByLabel('メッセージ',{exact:true}).fill(caption);
+    await page.locator('input[type=file]').setInputFiles({name:'fixture.png',mimeType:'image/png',buffer:png});
+    assert.ok(await page.getByAltText('preview').isVisible());
+    await page.getByRole('button',{name:'小瓶を流す',exact:true}).click();
+    await page.getByText('メタデータのアップロードに失敗しました',{exact:true}).waitFor();
+    assert.deepEqual(uploads,['image','metadata']);assert.equal(sends.length,0);
+    failMetadata=false;
+    await page.getByRole('button',{name:'小瓶を流す',exact:true}).click();
+    await page.getByText('小瓶を流しました！',{exact:true}).waitFor({timeout:20000});
+    assert.deepEqual(uploads,['image','metadata','image','metadata']);
+    assert.equal(sends.length,1);
+    const registry=await client.readContract({address:ocean,abi:a.abi,functionName:'bottle'});
+    const uri=await client.readContract({address:registry,abi:b.abi,functionName:'tokenURI',args:[0n]});
+    assert.equal(uri,sends[0]);assert.ok(uri.startsWith('ipfs://'));const meta=blobs.get(uri.slice(7));assert.ok(meta);
+    const guest=await browser.newPage({viewport:{width:390,height:844}});await guest.route('**/*',fixture);
+    await guest.goto(site+'/');
+    await guest.getByRole('button',{name:'小瓶の中身を見る'}).click();
+    const modal=guest.getByRole('dialog',{name:'小瓶の中身'});await modal.getByText(caption,{exact:true}).waitFor();
+    const pic=modal.getByAltText('小瓶の中身');await pic.waitFor();await pic.evaluate(img=>img.decode());assert.equal(await pic.evaluate(img=>img.naturalWidth),1);
+    assert.ok(await modal.getByRole('button',{name:'ウォレットを接続してください'}).isDisabled());
+    console.log('PASS actual app UI: encrypted fixture token, PNG multipart+metadata, failed metadata prevents mint, retry success, local EVM tokenURI exact, anonymous guest Japanese caption and decoded image. Filebase/IPFS HTTP simulated.');
+  }finally{if(browser)await browser.close();if(server)await new Promise(r=>server.close(r));evm.kill();}
+})().catch(e=>{console.error(e);process.exitCode=1;});
