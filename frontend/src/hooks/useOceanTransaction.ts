@@ -6,6 +6,7 @@ import { OCEAN_ABI, OCEAN_CONTRACT_ADDRESS, OCEAN_CONTRACT_VERSION } from '../co
 import { assertIndexlessContract } from '../utils/indexlessBottles';
 import { wagmiConfig } from '../utils/wagmi';
 import type { Hash } from 'viem';
+import { asRpcProvider, checkWalletCall, mintRequest } from '../utils/walletRpcCheck';
 import { transactionDiagnosis, type TransactionStage } from '../utils/transactionDiagnostics';
 
 // A transaction hash is public chain data, not a credential. Keep an unresolved
@@ -88,6 +89,18 @@ export function useOceanTransaction() {
         stage = 'estimate';
         const estimate = await client.estimateContractGas({ ...args, functionName: 'mintAndAssign', args: [action.uri] });
         gas = estimate + estimate / BigInt(5);
+        stage = 'wallet-check';
+        // Verify the identical calldata, from/to and gas through the wallet's
+        // own RPC, which may be different from the public client.
+        try {
+          const provider=asRpcProvider(await connection.connector.getProvider());
+          await checkWalletCall(provider,ECHOES_CHAIN.id,mintRequest(address,args.address,action.uri,gas));
+        } catch (error) {
+          const info=transactionDiagnosis(error,'wallet-check',false);
+          // A provider that explicitly does not implement eth_call may still
+          // support sending; all confirmed reverts and connection failures stop.
+          if (info.code !== 'P-CALL-UNSUPPORTED') throw error;
+        }
       }
       stage = 'wallet';
       hash = action.type === 'mint'
@@ -111,7 +124,7 @@ export function useOceanTransaction() {
       toast.success(action.type === 'mint' ? '小瓶を流しました！' : '小瓶を拾いました！');
     } catch (err) {
       const diagnosis = transactionDiagnosis(err, stage, !!hash);
-      toast.error(diagnosis.message, { description: '確認コード: '+diagnosis.code + (stage === 'wallet' && diagnosis.code !== 'W-CANCEL' ? ' / 再試行前にウォレットの送信状況を確認してください。' : ''), duration: 15000 });
+      toast.error(diagnosis.message, { description: '確認コード: '+diagnosis.code + (diagnosis.safeDetails ? ' / '+diagnosis.safeDetails : '') + (stage === 'wallet' && diagnosis.code !== 'W-CANCEL' ? ' / 再試行前にウォレットの送信状況を確認してください。' : ''), duration: 15000 });
       throw err;
     } finally {
       busy.current = false;

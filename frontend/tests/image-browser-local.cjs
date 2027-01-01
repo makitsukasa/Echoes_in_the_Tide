@@ -35,7 +35,7 @@ async function freePort(){const s=httpServer.createServer();await new Promise(r=
     await new Promise(r=>server.listen(0,'127.0.0.1',r));
     const site='http://127.0.0.1:'+server.address().port+base;
     browser=await chromium.launch({headless:true,executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,args:['--no-sandbox']});
-    const page=await browser.newPage({viewport:{width:390,height:844}});const sends=[];let accountGranted=false, failWalletOnce=true;
+    const page=await browser.newPage({viewport:{width:390,height:844}});const sends=[];let accountGranted=false, failWalletOnce=true, failWalletCheckOnce=false;
     await page.exposeFunction('testWalletRequest',async({method,params=[]})=>{
       if(method==='eth_chainId')return '0x13882';
       if(method==='net_version')return '80002';
@@ -44,6 +44,10 @@ async function freePort(){const s=httpServer.createServer();await new Promise(r=
       if(method==='wallet_requestPermissions'){accountGranted=true;return [{parentCapability:'eth_accounts',caveats:[{type:'restrictReturnedAccounts',value:[alice]}]}];}
       if(method==='wallet_getPermissions')return accountGranted?[{parentCapability:'eth_accounts',caveats:[{type:'restrictReturnedAccounts',value:[alice]}]}]:[];
       if(method==='personal_sign')return '0x'+'ab'.repeat(65);
+      if(method==='eth_call'&&failWalletCheckOnce&&params[0]?.gas&&params[0]?.to?.toLowerCase()===ocean.toLowerCase()){
+        const decoded=decodeFunctionData({abi:a.abi,data:params[0].data});
+        if(decoded.functionName==='mintAndAssign'){failWalletCheckOnce=false;throw new Error('execution reverted (wallet RPC fixture)');}
+      }
       if(method==='eth_sendTransaction'){
         if(failWalletOnce){failWalletOnce=false;throw new Error('Internal JSON-RPC error (fixture)');}
         assert.equal(params[0].from.toLowerCase(),alice.toLowerCase());assert.equal(params[0].to.toLowerCase(),ocean.toLowerCase());
@@ -81,6 +85,9 @@ async function freePort(){const s=httpServer.createServer();await new Promise(r=
     await page.getByRole('button',{name:'メニューを開く'}).click();
     await page.getByRole('button',{name:'MetaMaskで接続'}).click();await page.getByRole('button',{name:/切断:/}).waitFor();
     await page.getByRole('link',{name:'設定',exact:true}).filter({visible:true}).click();
+    await page.getByRole('button',{name:'ウォレットの接続先を確認（送信なし）'}).click();
+    await page.getByText('公開RPC・ウォレットRPCともに確認成功。送信はしていません。',{exact:true}).waitFor();
+    assert.equal(sends.length,0);
     await page.getByLabel('Filebase IPFS RPC API Key').fill(auth);
     await page.getByRole('button',{name:'保存',exact:true}).click();
     await page.getByText('このセッションで画像投稿を利用できます。',{exact:true}).waitFor();
@@ -93,7 +100,11 @@ async function freePort(){const s=httpServer.createServer();await new Promise(r=
     await page.getByRole('button',{name:'送信',exact:true}).click();
     await page.getByText('メタデータのアップロードに失敗しました',{exact:true}).waitFor();
     assert.deepEqual(uploads,['image','metadata']);assert.equal(sends.length,0);
-    failMetadata=false;
+    failMetadata=false; failWalletCheckOnce=true;
+    await page.getByRole('button',{name:'送信',exact:true}).click();
+    await page.getByText('ウォレットの接続先では同じ取引が拒否されました。',{exact:true}).waitFor({timeout:20000});
+    assert.equal(sends.length,0);
+    assert.deepEqual(uploads,['image','metadata','metadata']);
     await page.getByRole('button',{name:'送信',exact:true}).click();
     await page.getByText('ウォレットまたはRPCで内部エラーが発生しました。',{exact:true}).waitFor({timeout:20000});
     assert.deepEqual(uploads,['image','metadata','metadata']);

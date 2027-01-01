@@ -1,5 +1,6 @@
 import Navbar from '../components/common/Navbar';
 import SettingForm from '../components/setting/SettingForm';
+import WalletRpcDiagnostic from '../components/setting/WalletRpcDiagnostic';
 import AppInfo from '../components/setting/AppInfo';
 
 export default function Setting() {
@@ -11,6 +12,7 @@ export default function Setting() {
           <h1 className="text-3xl font-bold mb-8 text-center">設定</h1>
           <SettingForm />
           <AppInfo />
+          <WalletRpcDiagnostic />
         </div>
       </main>
     </div>
