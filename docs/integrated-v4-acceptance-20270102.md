@@ -57,3 +57,17 @@ provider needs separate verification on a test-only account as below.
    check chain 137, actual deployed code/version, address, gas estimates,
    data transition decision and production build with tested image path.
    No automatic migration of old bottles.
+
+## Integrated regression result
+
+All 26 frontend and 15 Solidity tests passed, TypeScript passed. Actual
+local V4 browser generated preview/pickup/owned text passed. Actual local
+V4 image browser test used the public CID above (upload fixture after
+revocation): exact public PNG downloaded from a gateway, second account
+claimed, ownerOf matched and owned text/image rendered. Text-only mint
+needed no upload. Static mainnet candidate built with explicit fixture
+V4 address 0x000000000000000000000000000000000000ee11 and candidate flag.
+`tests/production-v4-browser-smoke.cjs` passed all four pages, generated
+modal, error recovery, UTF-8, unauthenticated controls; zero Amoy HTTP
+requests and no test-only diagnostic exposure. This fixture is not a
+deployment address.
