@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useAccount, usePublicClient, useWriteContract } from 'wagmi';
-import { ECHOES_CHAIN, ECHOES_CHAIN_LABEL } from '../constants/network';
+import { ECHOES_CHAIN, ECHOES_CHAIN_LABEL, USE_INLINE_IMAGE_METADATA } from '../constants/network';
 import { toast } from 'sonner';
 import { OCEAN_ABI, OCEAN_CONTRACT_ADDRESS, OCEAN_CONTRACT_VERSION } from '../constants/contracts';
 import { assertIndexlessContract } from '../utils/indexlessBottles';
 import { wagmiConfig } from '../utils/wagmi';
 import type { Hash } from 'viem';
-import { asRpcProvider, checkWalletCall, mintRequest } from '../utils/walletRpcCheck';
+import { asRpcProvider, checkWalletCall, mintRequest, sendCheckedMint } from '../utils/walletRpcCheck';
 import { transactionDiagnosis, type TransactionStage } from '../utils/transactionDiagnostics';
 
 // A transaction hash is public chain data, not a credential. Keep an unresolved
@@ -85,6 +85,8 @@ export function useOceanTransaction() {
       // the wallet to send, and retain a margin over the read-only estimate.
       // Only the wallet can approve the transaction.
       let gas: bigint | undefined;
+      let mintProvider: ReturnType<typeof asRpcProvider> | undefined;
+      let checkedRequest: ReturnType<typeof mintRequest> | undefined;
       if (action.type === 'mint') {
         stage = 'estimate';
         const estimate = await client.estimateContractGas({ ...args, functionName: 'mintAndAssign', args: [action.uri] });
@@ -93,18 +95,25 @@ export function useOceanTransaction() {
         // Verify the identical calldata, from/to and gas through the wallet's
         // own RPC, which may be different from the public client.
         try {
-          const provider=asRpcProvider(await connection.connector.getProvider());
-          await checkWalletCall(provider,ECHOES_CHAIN.id,mintRequest(address,args.address,action.uri,gas));
+          mintProvider=asRpcProvider(await connection.connector.getProvider());
+          checkedRequest=mintRequest(address,args.address,action.uri,gas);
+          await checkWalletCall(mintProvider,ECHOES_CHAIN.id,checkedRequest);
+          if (USE_INLINE_IMAGE_METADATA) {
+            stage = 'wallet-estimate';
+            await mintProvider.request({method:'eth_estimateGas',params:[checkedRequest]});
+          }
         } catch (error) {
-          const info=transactionDiagnosis(error,'wallet-check',false);
+          const info=transactionDiagnosis(error,stage,false);
           // A provider that explicitly does not implement eth_call may still
           // support sending; all confirmed reverts and connection failures stop.
-          if (info.code !== 'P-CALL-UNSUPPORTED') throw error;
+          if (info.code !== 'P-CALL-UNSUPPORTED' && info.code !== 'P-EST-UNSUPPORTED') throw error;
         }
       }
       stage = 'wallet';
       hash = action.type === 'mint'
-        ? await writeContractAsync({ ...args, functionName: 'mintAndAssign', args: [action.uri], gas })
+        ? USE_INLINE_IMAGE_METADATA && mintProvider && checkedRequest
+          ? await sendCheckedMint(mintProvider,ECHOES_CHAIN.id,checkedRequest)
+          : await writeContractAsync({ ...args, functionName: 'mintAndAssign', args: [action.uri], gas })
         : action.type === 'claim' ? await writeContractAsync({ ...args, functionName: 'claim', args: [BigInt(action.id)] })
         : await writeContractAsync({ ...args, functionName: 'claimGenerated', args: [BigInt(action.seed)] });
       writePending(address, hash);

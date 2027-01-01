@@ -20,3 +20,15 @@ export async function checkWalletCall(provider: RpcProvider, expectedChain: numb
   // mintAndAssign returns no values; a success response must be hex.
   if (typeof result !== 'string' || !/^0x(?:[0-9a-f]{2})*$/i.test(result)) throw new Error('wallet malformed response');
 }
+
+/** Submit exactly the request that was preflighted. The wallet prompts for approval.
+ * No automatic retries or fallback submission. Caller handles the receipt. */
+export async function sendCheckedMint(provider: RpcProvider, expectedChain: number, request: ReturnType<typeof mintRequest>): Promise<Hex> {
+  const id = await provider.request({method:'eth_chainId'});
+  if (typeof id !== 'string' || !/^0x[0-9a-f]+$/i.test(id) || BigInt(id) !== BigInt(expectedChain)) throw Object.assign(new Error('wallet chain mismatch'),{code:4901});
+  const accounts = await provider.request({method:'eth_accounts'});
+  if (!Array.isArray(accounts) || typeof accounts[0] !== 'string' || accounts[0].toLowerCase() !== request.from.toLowerCase()) throw Object.assign(new Error('wallet account changed'),{code:4100});
+  const hash = await provider.request({method:'eth_sendTransaction',params:[request]});
+  if (typeof hash !== 'string' || !/^0x[0-9a-f]{64}$/i.test(hash)) throw new Error('wallet malformed hash');
+  return hash as Hex;
+}

@@ -21,7 +21,7 @@ const text = '海からこんにちは🌊';
 const config = { apiKey: 'fixture-not-a-credential' };
 const image = new File(['fixture'], 'bottle.png', { type: 'image/png' });
 
-async function submit({ image = null, config = null, failAt } = {}) {
+async function submit({ image = null, config = null, failAt, amoy = false } = {}) {
   const calls = [];
   const state = [text, image, null, false];
   const setState = () => {};
@@ -54,7 +54,7 @@ async function submit({ image = null, config = null, failAt } = {}) {
       },
     },
     '../../utils/encryption': { useFilebaseConfig: () => config },
-    '../../constants/network': { ECHOES_CHAIN: { id: 137 }, ECHOES_CHAIN_LABEL: 'Polygon', ECHOES_EXPLORER: 'https://polygonscan.com' },
+    '../../constants/network': { USE_INLINE_IMAGE_METADATA: amoy, ECHOES_CHAIN: { id: 137 }, ECHOES_CHAIN_LABEL: 'Polygon', ECHOES_EXPLORER: 'https://polygonscan.com' },
     wagmi: { useAccount: () => ({ isConnected: true, chainId: 137, address: '0x-fixture' }) },
   };
   const module = { exports: {} };
@@ -100,4 +100,10 @@ test('image or metadata upload failure never falls back to text mint or navigate
   assert.deepEqual(imageFailure.map(call => call[0]), ['image']);
   const metadataFailure = await submit({ image, config, failAt: 'metadata' });
   assert.deepEqual(metadataFailure.map(call => call[0]), ['image', 'metadata']);
+});
+
+test('Candidate image form uses inline metadata with original image CID and no second upload', async () => {
+  const calls=await submit({image,config,amoy:true,failAt:'metadata'});
+  assert.deepEqual(calls.map(x=>x[0]),['image','mint','route']);
+  assert.deepEqual(JSON.parse(Buffer.from(calls[1][1].split(',')[1],'base64').toString('utf8')),{name:'Echoes in the Tide',description:text,image:'ipfs://fixture-image'});
 });

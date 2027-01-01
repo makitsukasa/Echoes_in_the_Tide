@@ -35,7 +35,7 @@ async function freePort(){const s=httpServer.createServer();await new Promise(r=
     await new Promise(r=>server.listen(0,'127.0.0.1',r));
     const site='http://127.0.0.1:'+server.address().port+base;
     browser=await chromium.launch({headless:true,executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,args:['--no-sandbox']});
-    const page=await browser.newPage({viewport:{width:390,height:844}});const sends=[];let accountGranted=false, failWalletOnce=true, failWalletCheckOnce=false;
+    const page=await browser.newPage({viewport:{width:390,height:844}});const sends=[];let accountGranted=false, failWalletOnce=true, failWalletCheckOnce=false, lastCall, lastEstimate;
     await page.exposeFunction('testWalletRequest',async({method,params=[]})=>{
       if(method==='eth_chainId')return '0x13882';
       if(method==='net_version')return '80002';
@@ -48,7 +48,10 @@ async function freePort(){const s=httpServer.createServer();await new Promise(r=
         const decoded=decodeFunctionData({abi:a.abi,data:params[0].data});
         if(decoded.functionName==='mintAndAssign'){failWalletCheckOnce=false;throw new Error('execution reverted (wallet RPC fixture)');}
       }
+      if(method==='eth_call' && params[0]?.gas && params[0]?.to?.toLowerCase()===ocean.toLowerCase()) lastCall=params[0];
+      if(method==='eth_estimateGas' && params[0]?.gas && params[0]?.to?.toLowerCase()===ocean.toLowerCase()) lastEstimate=params[0];
       if(method==='eth_sendTransaction'){
+        assert.deepEqual(params[0],lastCall); assert.deepEqual(params[0],lastEstimate);
         if(failWalletOnce){failWalletOnce=false;throw new Error('Internal JSON-RPC error (fixture)');}
         assert.equal(params[0].from.toLowerCase(),alice.toLowerCase());assert.equal(params[0].to.toLowerCase(),ocean.toLowerCase());
         const decoded=decodeFunctionData({abi:a.abi,data:params[0].data});assert.equal(decoded.functionName,'mintAndAssign');sends.push(decoded.args[0]);
@@ -94,28 +97,30 @@ async function freePort(){const s=httpServer.createServer();await new Promise(r=
     const stored=await page.evaluate(()=>localStorage.getItem('encrypted-filebase-storage'));assert.ok(stored&&!stored.includes(auth)&&!stored.includes('ab'.repeat(65)));
     await page.getByRole('button',{name:'メニューを開く'}).click();
     await page.getByRole('link',{name:'小瓶を流す',exact:true}).filter({visible:true}).click();
+    await page.reload();
+    await page.getByRole('button',{name:'画像投稿を有効にする'}).waitFor();
+    assert.ok(await page.locator('input[type=file]').isDisabled());
+    await page.getByRole('button',{name:'画像投稿を有効にする'}).click();
+    await page.waitForFunction(()=>!document.querySelector('input[type=file]').disabled);
     await page.getByLabel('メッセージ',{exact:true}).fill(caption);
     await page.locator('input[type=file]').setInputFiles({name:'fixture.png',mimeType:'image/png',buffer:png});
     assert.ok(await page.getByAltText('preview').isVisible());
-    await page.getByRole('button',{name:'送信',exact:true}).click();
-    await page.getByText('メタデータのアップロードに失敗しました',{exact:true}).waitFor();
-    assert.deepEqual(uploads,['image','metadata']);assert.equal(sends.length,0);
-    failMetadata=false; failWalletCheckOnce=true;
+    failWalletCheckOnce=true;
     await page.getByRole('button',{name:'送信',exact:true}).click();
     await page.getByText('ウォレットの接続先では同じ取引が拒否されました。',{exact:true}).waitFor({timeout:20000});
     assert.equal(sends.length,0);
-    assert.deepEqual(uploads,['image','metadata','metadata']);
+    assert.deepEqual(uploads,['image']);
     await page.getByRole('button',{name:'送信',exact:true}).click();
     await page.getByText('ウォレットまたはRPCで内部エラーが発生しました。',{exact:true}).waitFor({timeout:20000});
-    assert.deepEqual(uploads,['image','metadata','metadata']);
+    assert.deepEqual(uploads,['image']);
     assert.equal(sends.length,0);
     await page.getByRole('button',{name:'送信',exact:true}).click();
     await page.getByText('小瓶を流しました！',{exact:true}).waitFor({timeout:20000});
-    assert.deepEqual(uploads,['image','metadata','metadata']);
+    assert.deepEqual(uploads,['image']);
     assert.equal(sends.length,1);
     const registry=await client.readContract({address:ocean,abi:a.abi,functionName:'bottle'});
     const uri=await client.readContract({address:registry,abi:b.abi,functionName:'tokenURI',args:[0n]});
-    assert.equal(uri,sends[0]);assert.ok(uri.startsWith('ipfs://'));const meta=blobs.get(uri.slice(7));assert.ok(meta);
+    assert.equal(uri,sends[0]);assert.ok(uri.startsWith('data:application/json;base64,'));assert.deepEqual(JSON.parse(Buffer.from(uri.split(',')[1],'base64').toString('utf8')),{name:'Echoes in the Tide',description:caption,image:'ipfs://'+cid(png)});
     const guest=await browser.newPage({viewport:{width:390,height:844}});await guest.route('**/*',fixture);
     await guest.goto(site+'/');
     await guest.getByRole('button',{name:'小瓶の中身を見る'}).click();
@@ -130,11 +135,11 @@ async function freePort(){const s=httpServer.createServer();await new Promise(r=
     for(let i=0;sends.length<2 && i<100;i++)await sleep(100);
     assert.equal(sends.length,2);
     for(let i=0;i<100;i++){if(await client.readContract({address:registry,abi:b.abi,functionName:'nextTokenId'})===2n)break;await sleep(100);}
-    assert.deepEqual(uploads,['image','metadata','metadata']);
+    assert.deepEqual(uploads,['image']);
     const textUri=await client.readContract({address:registry,abi:b.abi,functionName:'tokenURI',args:[1n]});
     assert.ok(textUri.startsWith('data:application/json;base64,'));
     assert.equal(JSON.parse(Buffer.from(textUri.split(',')[1],'base64').toString()).description,'テキストだけの投稿');
     console.log('PASS text-only browser mint with unlocked Filebase: no upload, actual local receipt and metadata.');
-    console.log('PASS actual app UI: encrypted fixture token, PNG multipart+metadata, failed metadata prevents mint, retry success, local EVM tokenURI exact, anonymous guest Japanese caption and decoded image. Filebase/IPFS HTTP simulated.');
+    console.log('PASS actual app UI: encrypted fixture token, PNG multipart + inline metadata; wallet preflight and send identical; retry success, local EVM tokenURI exact, anonymous guest Japanese caption and decoded image. Filebase/IPFS HTTP simulated.');
   }finally{if(browser)await browser.close();if(server)await new Promise(r=>server.close(r));evm.kill();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

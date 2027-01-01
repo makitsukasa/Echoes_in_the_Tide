@@ -24,7 +24,7 @@ test('Filebase HTTP diagnostics distinguish authentication, rate limit and metad
   assert.equal(uploadHttpDiagnosis(503,'メタデータ').code,'M-HTTP-503');
 });
 
-const {checkWalletCall,mintRequest}=require('../.test-build/utils/walletRpcCheck.js');
+const {checkWalletCall,mintRequest,sendCheckedMint}=require('../.test-build/utils/walletRpcCheck.js');
 test('wallet RPC checks exact calldata/from/to/gas and never sends or signs',async()=>{
  const tx=mintRequest('0x00000000000000000000000000000000000000a1','0x00000000000000000000000000000000000000b1','ipfs://fixture',123n);const calls=[];
  const provider={request:async request=>{calls.push(request);return request.method==='eth_chainId'?'0x13882':'0x';}};
@@ -39,4 +39,15 @@ test('wallet preflight rejection exposes only known safe code and first four err
  assert.equal(d.safeDetails,'RPC -32603,3 / revert 0x08c379a0');
  assert.ok(!JSON.stringify(d).includes('private content'));
  assert.ok(!JSON.stringify(d).includes('ab'.repeat(8)));
+});
+
+test('checked mint sends exactly once using the preflight object and rejects mismatched account',async()=>{
+ const tx=mintRequest('0x00000000000000000000000000000000000000a1','0x00000000000000000000000000000000000000b1','ipfs://fixture',123n);const calls=[];
+ const provider={request:async req=>{calls.push(req);if(req.method==='eth_chainId')return '0x13882';if(req.method==='eth_accounts')return [tx.from];return '0x'+'a'.repeat(64)}};
+ assert.equal(await sendCheckedMint(provider,80002,tx),'0x'+'a'.repeat(64));
+ assert.deepEqual(calls,[{method:'eth_chainId'},{method:'eth_accounts'},{method:'eth_sendTransaction',params:[tx]}]);
+ const bad={request:async req=>{assert.notEqual(req.method,'eth_sendTransaction');return req.method==='eth_chainId'?'0x13882':[]}};
+ await assert.rejects(sendCheckedMint(bad,80002,tx),/account changed/);
+ const failed=[];await assert.rejects(sendCheckedMint({request:async req=>{failed.push(req.method);if(req.method==='eth_chainId')return '0x13882';if(req.method==='eth_accounts')return [tx.from];throw Error('refused')}},80002,tx),/refused/);
+ assert.equal(failed.filter(m=>m==='eth_sendTransaction').length,1);
 });

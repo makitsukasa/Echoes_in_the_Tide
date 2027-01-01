@@ -5,7 +5,7 @@ import { ImageUploader } from './ImageUploader';
 import { useThrowBottle } from '../../hooks/useThrowBottle';
 import { uploadImageToFilebase, uploadMetadataToFilebase } from '../../utils/filebase';
 import { useFilebaseConfig } from '../../utils/encryption';
-import { ECHOES_CHAIN, ECHOES_CHAIN_LABEL, ECHOES_EXPLORER } from '../../constants/network';
+import { ECHOES_CHAIN, ECHOES_CHAIN_LABEL, ECHOES_EXPLORER, USE_INLINE_IMAGE_METADATA } from '../../constants/network';
 import { BottleUploadMetadata } from '../../types/BottleType';
 import { useAccount } from 'wagmi';
 import { Base64 } from 'js-base64';
@@ -89,7 +89,11 @@ export const ThrowForm = () => {
         }
         const saved = uploaded.current!;
         metadata.image = saved.imageURI;
-        if (saved.message === message && saved.uri) uri = saved.uri;
+        // Amoy candidate: use the same data-URI metadata route as successful
+        // text-only posts. The image itself stays in IPFS, not on-chain.
+        if (USE_INLINE_IMAGE_METADATA) {
+          uri = 'data:application/json;base64,' + Base64.fromUint8Array(new TextEncoder().encode(JSON.stringify(metadata)));
+        } else if (saved.message === message && saved.uri) uri = saved.uri;
         else {
           uri = await uploadMetadataToFilebase(metadata, filebaseConfig);
           saved.uri = uri;

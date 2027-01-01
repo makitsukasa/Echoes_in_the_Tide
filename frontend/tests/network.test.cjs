@@ -36,3 +36,14 @@ test('V3 explicit address and chain/version guards; conflicting version config i
   const r=child({NEXT_PUBLIC_ECHOES_NETWORK:'amoy',NEXT_PUBLIC_AMOY_OCEAN_V3_ADDRESS:fixture},`const assert=require('node:assert/strict');const {assertIndexlessContract,readIndexlessOwnedPage}=require('./utils/indexlessBottles');(async()=>{const z='0x0000000000000000000000000000000000000000';let v=2n,claimedAt=1n;const rpc={getChainId:async()=>80002,readContract:async ({functionName})=>functionName==='version'?v:[[{tokenId:0n,creator:z,claimedAt,tokenURI:'test'}],1n,1n]};await assert.rejects(assertIndexlessContract(rpc,'${fixture}'),/V3/);v=3n;await assertIndexlessContract(rpc,'${fixture}');assert.equal((await readIndexlessOwnedPage(rpc,'${fixture}','${fixture}',0n,1n)).items[0].generated,true);claimedAt=0n;await assert.rejects(readIndexlessOwnedPage(rpc,'${fixture}','${fixture}',0n,1n),/不正/);})().catch(e=>{console.error(e);process.exitCode=1;});`);
   assert.equal(r.status,0,r.stderr);
 });
+
+test('production can select exactly the tested image path without enabling Amoy',()=>{
+  const script="const n=require('./constants/network');console.log(JSON.stringify({chain:n.ECHOES_CHAIN.id,candidate:n.USE_INLINE_IMAGE_METADATA}));";
+  for(const [vars,expected] of [
+    [{},{chain:137,candidate:false}],
+    [{NEXT_PUBLIC_ECHOES_INLINE_IMAGE_METADATA:'1'},{chain:137,candidate:true}],
+    [{NEXT_PUBLIC_ECHOES_NETWORK:'amoy'},{chain:80002,candidate:true}],
+  ]){
+    const r=child(vars,script);assert.equal(r.status,0,r.stderr);assert.deepEqual(JSON.parse(r.stdout),expected);
+  }
+});
