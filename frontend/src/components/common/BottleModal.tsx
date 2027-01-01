@@ -19,7 +19,7 @@ interface BottleModalProps {
 
 export default function BottleModal({ bottle, sampleMessage, generatedPreview = false, onClaimGenerated, onClose, showClaimButton = false, isConnected = false, onClaim, claimDisabled = false, isClaiming = false, isWrongChain = false }: BottleModalProps) {
   const basePath = process.env.NEXT_PUBLIC_BASE_PATH || "";
-  const title = generatedPreview || bottle?.generated ? "生成された小瓶" : sampleMessage ? "見本の小瓶" : "小瓶の中身";
+  const title = generatedPreview || bottle?.generated ? "海が紡いだ小瓶" : sampleMessage ? "見本の小瓶" : "小瓶の中身";
   const handleModalClick = (e: MouseEvent) => {
     if (!isClaiming && e.target === e.currentTarget) {
       onClose();
@@ -33,7 +33,7 @@ export default function BottleModal({ bottle, sampleMessage, generatedPreview = 
     >
       <div role="dialog" aria-modal="true" aria-label={title} className="bg-white rounded-lg p-6 max-w-md w-full shadow-xl max-h-[90vh] overflow-auto">
         <h2 className="text-xl font-bold mb-4">{title}</h2>
-        {generatedPreview ? <p className="text-sm text-gray-600 mb-3">自動生成</p> : sampleMessage && <p className="text-sm text-gray-600 mb-3">見本・実際の海の小瓶ではありません</p>}
+        {generatedPreview || bottle?.generated ? <p className="text-sm text-gray-600 mb-3">創作の言葉</p> : sampleMessage && <p className="text-sm text-gray-600 mb-3">見本・実際の海の小瓶ではありません</p>}
         <p className="text-gray-700 mb-4 whitespace-pre-wrap break-words">{sampleMessage || bottle?.description || "メッセージの内容を取得できませんでした。"}</p>
         {bottle?.image ? (
           <BottleImage key={bottle.image}

@@ -89,8 +89,8 @@ function rpc(input) {
     assert.ok(rpcCalls>=3);
     const sample=page.getByRole('button',{name:v3?'生成された小瓶を読む':'見本の小瓶を読む'});
     await sample.click();
-    const demo=page.getByRole('dialog',{name:v3?'生成された小瓶':'見本の小瓶'});
-    await demo.getByText(v3?'自動生成':'見本・実際の海の小瓶ではありません',{exact:true}).waitFor();
+    const demo=page.getByRole('dialog',{name:v3?'海が紡いだ小瓶':'見本の小瓶'});
+    await demo.getByText(v3?'創作の言葉':'見本・実際の海の小瓶ではありません',{exact:true}).waitFor();
     assert.equal(await demo.getByRole('button').count(),v3?2:1);
     if(v3) assert.equal(await demo.getByRole('button',{name:'ウォレットを接続してください'}).isDisabled(),true);
     const firstText=await demo.locator('p.whitespace-pre-wrap').textContent();

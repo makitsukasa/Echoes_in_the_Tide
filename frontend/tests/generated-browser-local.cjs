@@ -56,16 +56,16 @@ async function freePort(){const s=httpServer.createServer();await new Promise(r=
     await page.getByRole('button',{name:'MetaMaskで接続'}).click();await page.getByRole('button',{name:/切断:/}).waitFor();
     await page.getByRole('button',{name:'メニューを開く'}).click();
     await page.getByRole('button',{name:'生成された小瓶を読む'}).click();
-    const modal=page.getByRole('dialog',{name:'生成された小瓶'});await modal.waitFor();
+    const modal=page.getByRole('dialog',{name:'海が紡いだ小瓶'});await modal.waitFor();
     const preview=await modal.locator('p.whitespace-pre-wrap').textContent();assert.ok(preview);
     await modal.getByRole('button',{name:'拾う',exact:true}).click();
     try{await page.getByText('小瓶を拾いました！',{exact:true}).waitFor({timeout:15000});}catch(e){console.log('pickup UI',await page.locator('body').innerText());console.log('send count',sends.length);throw e;}
     assert.equal(sends.length,1);
     const registry=await client.readContract({address:ocean,abi:a.abi,functionName:'bottle'});
     assert.equal((await client.readContract({address:registry,abi:b.abi,functionName:'ownerOf',args:[0n]})).toLowerCase(),alice.toLowerCase());
-    await page.goto(site+'/mybottles');await page.getByText('生成された小瓶',{exact:true}).waitFor({timeout:20000});
-    await page.getByRole('button').filter({hasText:'生成された小瓶'}).click();
-    await page.getByRole('dialog',{name:'生成された小瓶'}).getByText(preview,{exact:true}).waitFor();
+    await page.goto(site+'/mybottles');await page.getByText('海が紡いだ小瓶（創作）',{exact:true}).waitFor({timeout:20000});
+    await page.getByRole('button').filter({hasText:'海が紡いだ小瓶（創作）'}).click();
+    await page.getByRole('dialog',{name:'海が紡いだ小瓶'}).getByText(preview,{exact:true}).waitFor();
     console.log('PASS local real browser: connect, preview, click pickup, chain ownership, owned list, exact text');
   }finally{if(browser)await browser.close();if(server)await new Promise(r=>server.close(r));evm.kill();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

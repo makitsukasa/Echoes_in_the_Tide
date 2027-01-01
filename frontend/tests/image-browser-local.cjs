@@ -35,7 +35,7 @@ async function freePort(){const s=httpServer.createServer();await new Promise(r=
     await new Promise(r=>server.listen(0,'127.0.0.1',r));
     const site='http://127.0.0.1:'+server.address().port+base;
     browser=await chromium.launch({headless:true,executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,args:['--no-sandbox']});
-    const page=await browser.newPage({viewport:{width:390,height:844}});const sends=[];let accountGranted=false;
+    const page=await browser.newPage({viewport:{width:390,height:844}});const sends=[];let accountGranted=false, failWalletOnce=true;
     await page.exposeFunction('testWalletRequest',async({method,params=[]})=>{
       if(method==='eth_chainId')return '0x13882';
       if(method==='net_version')return '80002';
@@ -45,6 +45,7 @@ async function freePort(){const s=httpServer.createServer();await new Promise(r=
       if(method==='wallet_getPermissions')return accountGranted?[{parentCapability:'eth_accounts',caveats:[{type:'restrictReturnedAccounts',value:[alice]}]}]:[];
       if(method==='personal_sign')return '0x'+'ab'.repeat(65);
       if(method==='eth_sendTransaction'){
+        if(failWalletOnce){failWalletOnce=false;throw new Error('Internal JSON-RPC error (fixture)');}
         assert.equal(params[0].from.toLowerCase(),alice.toLowerCase());assert.equal(params[0].to.toLowerCase(),ocean.toLowerCase());
         const decoded=decodeFunctionData({abi:a.abi,data:params[0].data});assert.equal(decoded.functionName,'mintAndAssign');sends.push(decoded.args[0]);
       }
@@ -94,8 +95,12 @@ async function freePort(){const s=httpServer.createServer();await new Promise(r=
     assert.deepEqual(uploads,['image','metadata']);assert.equal(sends.length,0);
     failMetadata=false;
     await page.getByRole('button',{name:'送信',exact:true}).click();
+    await page.getByText('ウォレットまたはRPCで内部エラーが発生しました。',{exact:true}).waitFor({timeout:20000});
+    assert.deepEqual(uploads,['image','metadata','metadata']);
+    assert.equal(sends.length,0);
+    await page.getByRole('button',{name:'送信',exact:true}).click();
     await page.getByText('小瓶を流しました！',{exact:true}).waitFor({timeout:20000});
-    assert.deepEqual(uploads,['image','metadata','image','metadata']);
+    assert.deepEqual(uploads,['image','metadata','metadata']);
     assert.equal(sends.length,1);
     const registry=await client.readContract({address:ocean,abi:a.abi,functionName:'bottle'});
     const uri=await client.readContract({address:registry,abi:b.abi,functionName:'tokenURI',args:[0n]});
@@ -114,7 +119,7 @@ async function freePort(){const s=httpServer.createServer();await new Promise(r=
     for(let i=0;sends.length<2 && i<100;i++)await sleep(100);
     assert.equal(sends.length,2);
     for(let i=0;i<100;i++){if(await client.readContract({address:registry,abi:b.abi,functionName:'nextTokenId'})===2n)break;await sleep(100);}
-    assert.deepEqual(uploads,['image','metadata','image','metadata']);
+    assert.deepEqual(uploads,['image','metadata','metadata']);
     const textUri=await client.readContract({address:registry,abi:b.abi,functionName:'tokenURI',args:[1n]});
     assert.ok(textUri.startsWith('data:application/json;base64,'));
     assert.equal(JSON.parse(Buffer.from(textUri.split(',')[1],'base64').toString()).description,'テキストだけの投稿');

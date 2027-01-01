@@ -21,12 +21,14 @@ export const ThrowForm = () => {
   const [isUploading, setIsUploading] = useState(false);
   const { isConnected, address, chainId } = useAccount();
   const busy = useRef(false);
+  const uploaded = useRef<{file: File; address?: string; imageURI: string; message?: string; uri?: string} | null>(null);
 
   const filebaseConfig = useFilebaseConfig(address);
   const { throwBottle, isLoading, uncertainHash } = useThrowBottle();
   useEffect(() => () => { if (previewUrl) URL.revokeObjectURL(previewUrl); }, [previewUrl]);
 
   const handleImageChange = (file: File | null) => {
+    uploaded.current = null;
     setImage(file);
     if (file) {
       setPreviewUrl(URL.createObjectURL(file));
@@ -81,8 +83,18 @@ export const ThrowForm = () => {
       };
 
       if (image && filebaseConfig) {
-        metadata.image = await uploadImageToFilebase(image, filebaseConfig);
-        uri = await uploadMetadataToFilebase(metadata, filebaseConfig);
+        const cached = uploaded.current;
+        if (!cached || cached.file !== image || cached.address !== address) {
+          uploaded.current = {file:image,address,imageURI:await uploadImageToFilebase(image,filebaseConfig)};
+        }
+        const saved = uploaded.current!;
+        metadata.image = saved.imageURI;
+        if (saved.message === message && saved.uri) uri = saved.uri;
+        else {
+          uri = await uploadMetadataToFilebase(metadata, filebaseConfig);
+          saved.uri = uri;
+          saved.message = message;
+        }
       } else {
         // Text-only bottles must not depend on optional image storage,
         // even for returning users with an unlocked Filebase configuration.
@@ -93,6 +105,7 @@ export const ThrowForm = () => {
       }
 
       await throwBottle(uri);
+      uploaded.current = null;
       setMessage('');
       setImage(null);
       setPreviewUrl(null);

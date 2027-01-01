@@ -32,7 +32,7 @@ export const BottleList = ({ bottles, isConnected, isLoading, onBottleClick }: B
           </div>}
           <div className="p-4">
             <p className="text-gray-700 mb-2 line-clamp-3">{bottle.description ? (Array.from(bottle.description).length > 80 ? Array.from(bottle.description).slice(0,80).join('') + '...' : bottle.description) : '内容未取得'}</p>
-            {bottle.generated && <p className="text-xs text-gray-500">生成された小瓶</p>}
+            {bottle.generated && <p className="text-xs text-gray-500">海が紡いだ小瓶（創作）</p>}
             <p className="text-sm text-gray-500">{bottle.timestamp}</p>
           </div>
         </button>
