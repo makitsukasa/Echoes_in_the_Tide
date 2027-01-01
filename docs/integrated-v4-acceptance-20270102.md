@@ -71,3 +71,13 @@ V4 address 0x000000000000000000000000000000000000ee11 and candidate flag.
 modal, error recovery, UTF-8, unauthenticated controls; zero Amoy HTTP
 requests and no test-only diagnostic exposure. This fixture is not a
 deployment address.
+
+## Production build wiring
+
+The review workflow reads only public GitHub repository variables
+NEXT_PUBLIC_OCEAN_V4_ADDRESS and NEXT_PUBLIC_ECHOES_INLINE_IMAGE_METADATA.
+If V4 address is configured, the latter must be 1; CI verifies Polygon
+chain 137, Ocean version 4 and deployed code at the Ocean and Bottle
+addresses before static build. Existing mainnet stays on original contract
+if V4 address is unset. The review branch does not publish or change repo
+variables; publication is still tied to an approved main change.

@@ -40,12 +40,17 @@ jobs:
       working-directory: ./frontend
 
     - name: Build
-      run: npm run build
+      run: |
+        node tools/check-production-v4.mjs
+        npm run build
       working-directory: ./frontend
       env:
         NODE_ENV: production
         # The public site is always Polygon mainnet. Amoy is local-only.
         NEXT_PUBLIC_ECHOES_NETWORK: mainnet
+        # Public deployment configuration; variables are not private keys.
+        NEXT_PUBLIC_OCEAN_V4_ADDRESS: ${{ vars.NEXT_PUBLIC_OCEAN_V4_ADDRESS }}
+        NEXT_PUBLIC_ECHOES_INLINE_IMAGE_METADATA: ${{ vars.NEXT_PUBLIC_ECHOES_INLINE_IMAGE_METADATA }}
 
     - name: Add .nojekyll file
       run: touch ./frontend/out/.nojekyll
