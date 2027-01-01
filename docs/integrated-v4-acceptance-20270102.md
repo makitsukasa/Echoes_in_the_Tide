@@ -81,3 +81,49 @@ chain 137, Ocean version 4 and deployed code at the Ocean and Bottle
 addresses before static build. Existing mainnet stays on original contract
 if V4 address is unset. The review branch does not publish or change repo
 variables; publication is still tied to an approved main change.
+
+## Real official MetaMask extension isolation follow-up (2027-01-02)
+
+Official extension v13.61.1 (not modified/no LavaMoat disabled) on an
+independent Chrome for Testing profile, a newly generated disposable
+wallet and loopback Anvil. The new import route succeeded using normal
+keyboard input/tab in the recovery phrase UI. EIP-6963 detected the
+genuine io.metamask provider, the DApp was focused/visible, and its
+eth_requestAccounts request was pending. Browser target showed a
+sidepanel.html; the extension's normal notification.html UI opened
+the actual pending connection approval. Approving it returned exactly
+the independent test wallet (case-insensitive comparison). Real
+MetaMask connection thus succeeded.
+
+- Local chain ID 80002 (not public Amoy): version4 and deployed local
+  code verified, local balance 100 test POL equivalent. For candidate
+  inline metadata and old IPFS metadata the same transaction object
+  (from, to, data, value=0x0, gas=public estimate plus 20%; no explicit
+  fees or nonce) was sent to read-only call, wallet estimate and the
+  normal send method. Both read-only checks succeeded (wallet estimates
+  383000 and 245042 respectively). Both send attempts were rejected
+  without a visible confirmation/receipt. The first test runner did
+  not capture error code; these are NOT a reproduction of the user's
+  W-REVERT/-32603.
+- Separately configured explicit local chain ID 31337: again actual
+  official MetaMask connection and network addition passed. The
+  candidate transaction public/wallet estimates were both 383000,
+  capped at 459600. eth_sendTransaction rejected immediately (~15ms)
+  with code 4100 (unauthorized), no confirmation, nonce latest/pending
+  remained 0/0. Post-switch eth_accounts returned one account matching
+  the test wallet case-insensitively. Exact address case and scoped
+  authorization were not conclusively examined. This is a different
+  error from the user's -32603; do not conflate them. No actual
+  transaction receipt or broadcast was demonstrated.
+- Ordinary UI did not clearly expose the local site's permission-edit
+  route. The test runner did not expose a safe explicit permission
+  re-request/case-sensitive check in the existing process. No state
+  injection, security disablement, or additional unchecked send was
+  attempted. Future isolated test should authorize after network
+  selection using the normal wallet permissions UI and compare exact
+  returned sending address, retaining safe error codes and nonce.
+
+Public Amoy remains read-only tested only for the candidate image path.
+No live V4 public contract was deployed, no actual current-MetaMask
+transaction success verified, no user wallet or real funds used. The
+test account and Chrome profile are disposable isolated artifacts.
