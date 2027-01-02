@@ -14,13 +14,22 @@ import { transactionDiagnosis, type TransactionStage } from '../utils/transactio
 // a new send. No wallet key or message content is persisted.
 const pendingEvent = 'echoes-pending-transaction';
 const pending = new Map<string, Hash>();
+// Only a failed local write makes memory authoritative over durable storage.
+// Successful writes still follow storage changes from other tabs.
+const unpersisted = new Set<string>();
 const storageKey = (address: string) => 'echoes-pending-' + ECHOES_CHAIN.id + '-' + (OCEAN_CONTRACT_VERSION >= 2 ? OCEAN_CONTRACT_ADDRESS.toLowerCase() + '-' : '') + address.toLowerCase();
 const readPending = (address?: string): Hash | null => {
   if (!address || typeof window === 'undefined') return null;
   const key = storageKey(address);
+  if (unpersisted.has(key)) return pending.get(key) ?? null;
   try {
     const hash = localStorage.getItem(key);
-    return hash && /^0x[0-9a-f]{64}$/i.test(hash) ? hash as Hash : null;
+    if (hash && /^0x[0-9a-f]{64}$/i.test(hash)) {
+      pending.set(key, hash as Hash);
+      return hash as Hash;
+    }
+    pending.delete(key);
+    return null;
   } catch { return pending.get(key) ?? null; }
 };
 function writePending(address: string, hash: Hash | null) {
@@ -28,7 +37,12 @@ function writePending(address: string, hash: Hash | null) {
   if (hash) pending.set(key, hash); else pending.delete(key);
   try {
     if (hash) localStorage.setItem(key, hash); else localStorage.removeItem(key);
-  } catch { /* keep in memory */ }
+    unpersisted.delete(key);
+  } catch {
+    // Readable storage may still reject writes (quota, disabled persistence).
+    // Guard repeats in this document; memory cannot survive a full reload.
+    if (hash) unpersisted.add(key); else unpersisted.delete(key);
+  }
   window.dispatchEvent(new Event(pendingEvent));
 }
 function subscribe(callback: () => void) {
