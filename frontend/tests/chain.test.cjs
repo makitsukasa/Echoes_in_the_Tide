@@ -35,6 +35,7 @@ function handleRpc(data) {
   methods.push(data.method);
   const base = {jsonrpc:'2.0',id:data.id};
   if (fail) return {...base,error:{code:-32000,message:'mock failure'}};
+  if (data.method === 'eth_chainId') return {...base,result:'0x89'};
   if (data.method === 'eth_blockNumber') return {...base,result:'0x5f65ab0'};
   if (data.method === 'eth_call') {
     const tx = data.params[0];

@@ -1,6 +1,7 @@
 import { createPublicClient, fallback, http, parseAbi, parseAbiItem, type Address } from 'viem';
 import { ECHOES_CHAIN, IS_AMOY } from '../constants/network';
 import { OCEAN_CONTRACT_ADDRESS, OCEAN_CONTRACT_VERSION } from '../constants/contracts';
+import { updateLegacyHistory,verifyLegacyPickup,legacyCreatorMap } from './legacyHistory';
 import { readIndexlessOcean, readIndexlessOwned, assertIndexlessContract, INDEXLESS_ABI } from './indexlessBottles';
 
 const ocean = OCEAN_CONTRACT_ADDRESS as Address;
@@ -13,7 +14,7 @@ const registryAbi = parseAbi([
 ]);
 const mintedEvent = parseAbiItem('event BottleMinted(address indexed sender, uint256 indexed tokenId, string tokenURI)');
 const claimedEvent = parseAbiItem('event BottleClaimed(address indexed claimer, uint256 indexed tokenId)');
-const deploymentBlock = BigInt(90130496);
+const deploymentBlock = IS_AMOY ? BigInt(0) : BigInt(90130496);
 const scanLimit = BigInt(1000);
 const historyWindow = BigInt(10000);
 
@@ -73,6 +74,7 @@ export async function readOwnedBottles(owner: Address, continuation?: BottleCont
     continuation ? BigInt(continuation.blockNumber) : undefined,
     continuation ? BigInt(continuation.total) : undefined,
   );
+  if (await client.getChainId() !== ECHOES_CHAIN.id) throw new Error('接続先の海が違います');
   if (continuation) throw new Error('旧契約では続きのページ取得は利用できません');
   const blockNumber = await client.getBlockNumber();
   const bottle = await client.readContract({ address: ocean, abi: registryAbi, functionName: 'bottle', blockNumber });
@@ -114,13 +116,15 @@ export const readOcean = (viewer?: string): Promise<ChainInventory> => OCEAN_CON
  *  Older logs may require a paid archive service: callers must not infer missing
  *  events are evidence of someone else's authorship or an exact claim time.
  */
-export async function readRecentCreators(blockNumber: bigint): Promise<Map<string, string>> {
+export async function readRecentCreators(blockNumber: bigint, ids?:readonly string[]): Promise<Map<string, string>> {
+  if(OCEAN_CONTRACT_VERSION===1)return legacyCreatorMap(client,blockNumber,ids);
   const fromBlock = blockNumber > deploymentBlock + historyWindow ? blockNumber - historyWindow : deploymentBlock;
   const logs = await client.getLogs({ address: ocean, event: mintedEvent, fromBlock, toBlock: blockNumber, strict: true });
   return new Map(logs.map(log => [log.args.tokenId.toString(), log.args.sender]));
 }
 
 export async function readRecentClaims(owner: Address, blockNumber: bigint): Promise<Map<string, number>> {
+  if(OCEAN_CONTRACT_VERSION===1){const results=new Map<string,number>();const records=(await updateLegacyHistory(client,blockNumber)).filter(r=>r.type==='claim'&&sameAddress(r.actor,owner));for(const r of records){try{const b=await client.getBlock({blockNumber:BigInt(r.block)});results.set(r.id,Number(b.timestamp));}catch{}}return results;}
   const fromBlock = blockNumber > deploymentBlock + historyWindow ? blockNumber - historyWindow : deploymentBlock;
   const logs = await client.getLogs({ address: ocean, event: claimedEvent, args: { claimer: owner }, fromBlock, toBlock: blockNumber, strict: true });
   const timestamps = new Map<bigint, number>();
@@ -164,4 +168,27 @@ export async function readGeneratedVariantCount(): Promise<number> {
   const count=await client.readContract({address:ocean,abi:INDEXLESS_ABI,functionName:'GENERATED_VARIANTS'});
   if(count<BigInt(2)||count>BigInt(512))throw new Error('小瓶の件数が不正です');
   return Number(count);
+}
+
+export async function confirmV1PickupCreator(id:string,viewer:string):Promise<boolean>{if(OCEAN_CONTRACT_VERSION!==1)return true;return verifyLegacyPickup(client,id,viewer,await client.getBlockNumber());}
+
+interface SentBottle {id:string;tokenURI:string;status:'漂流中'|'誰かが拾った'|'確認できない'}
+export async function readLegacySentBottles(sender:Address):Promise<SentBottle[]> {
+  if(OCEAN_CONTRACT_VERSION!==1)return [];
+  const blockNumber=await client.getBlockNumber(),records=await updateLegacyHistory(client,blockNumber);
+  const minted=records.filter(r=>r.type==='mint'&&sameAddress(r.actor,sender));
+  if(!minted.length)return [];
+  const bottle=await client.readContract({address:ocean,abi:registryAbi,functionName:'bottle',blockNumber});
+  const out:SentBottle[]=[];
+  for(let i=0;i<minted.length;i+=40){
+    const group=minted.slice(i,i+40);
+    const calls=group.flatMap(r=>[{address:bottle,abi:registryAbi,functionName:'ownerOf' as const,args:[BigInt(r.id)] as const},{address:bottle,abi:registryAbi,functionName:'tokenURI' as const,args:[BigInt(r.id)] as const}]);
+    const results=await client.multicall({blockNumber,allowFailure:true,contracts:calls});
+    group.forEach((r,j)=>{
+      const owner=results[j*2],uri=results[j*2+1];if(owner.status!=='success'||uri.status!=='success')return;
+      const status=sameAddress(String(owner.result),ocean)?'漂流中':records.some(x=>x.type==='claim'&&x.id===r.id)?'誰かが拾った':'確認できない';
+      out.push({id:r.id,tokenURI:String(uri.result),status});
+    });
+  }
+  return out.sort((a,b)=>Number(BigInt(b.id)-BigInt(a.id)));
 }

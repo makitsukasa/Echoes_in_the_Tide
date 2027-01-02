@@ -1,4 +1,3 @@
-import BottleImage from '../common/BottleImage';
 import { Bottle } from '../../types/BottleType';
 
 interface BottleListProps {
@@ -20,15 +19,11 @@ export const BottleList = ({ bottles, isConnected, isLoading, onBottleClick }: B
         <button
           type="button"
           key={bottle.id}
-          className="bg-white rounded-lg shadow-md hover:shadow-lg cursor-pointer text-left"
+          className="bg-stone-50 border border-stone-200 rounded-lg hover:bg-white cursor-pointer text-left"
           onClick={() => onBottleClick(bottle)}
         >
           {<div className="aspect-w-16 aspect-h-9">
-            {bottle.image ? <BottleImage key={bottle.image}
-              src={bottle.image}
-              alt="小瓶"
-              className="w-full h-48 object-cover"
-            /> : <img src={`${basePath}/bottle.webp`} alt="小瓶" className="w-full h-48 object-contain" />}
+            <img src={`${basePath}/bottle.webp`} alt="小瓶" className="w-full h-28 object-contain" />
           </div>}
           <div className="p-4">
             <p className="text-gray-700 mb-2 line-clamp-3">{bottle.description ? (Array.from(bottle.description).length > 80 ? Array.from(bottle.description).slice(0,80).join('') + '...' : bottle.description) : '内容未取得'}</p>

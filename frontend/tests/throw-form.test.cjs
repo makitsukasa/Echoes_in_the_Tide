@@ -23,7 +23,7 @@ const image = new File(['fixture'], 'bottle.png', { type: 'image/png' });
 
 async function submit({ image = null, config = null, failAt, amoy = false } = {}) {
   const calls = [];
-  const state = [text, image, null, false];
+  const state = [text, false, image, null, false];
   const setState = () => {};
   const modules = {
     react: {

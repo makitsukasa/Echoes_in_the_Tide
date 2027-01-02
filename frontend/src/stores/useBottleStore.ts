@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { BottleData, Bottle } from '../types/BottleType';
 import { fetchDriftingBottles, fetchUserClaimedBottles } from '../utils/subgraph';
+import { hiddenBottleIds } from '../utils/hiddenBottles';
 import type { BottleContinuation } from '../utils/chainBottles';
 
 interface BottleStore {
@@ -16,7 +17,7 @@ interface BottleStore {
   userWarning: string | null;
   userAddress: string | null;
   oceanViewer: string | null;
-  fetchBottles: (viewer?: string) => Promise<void>;
+  fetchBottles: (viewer?: string, preferredId?: string) => Promise<void>;
   fetchUserBottles: (address?: string) => Promise<void>;
   fetchMoreUserBottles: () => Promise<void>;
 }
@@ -28,11 +29,11 @@ export const useBottleStore = create<BottleStore>()((set, get) => ({
   oceanLoading: true, userLoading: false, userMoreLoading: false, userContinuation: null,
   oceanError: null, userError: null,
   oceanWarning: null, userWarning: null, userAddress: null, oceanViewer: null,
-  fetchBottles: async viewer => {
+  fetchBottles: async (viewer, preferredId) => {
     const request = ++oceanRequest;
     set({ bottles: [], oceanViewer: viewer?.toLowerCase() ?? null, oceanLoading: true, oceanError: null, oceanWarning: null });
     try {
-      const { bottles, warning } = await fetchDriftingBottles(viewer);
+      const { bottles, warning } = await fetchDriftingBottles(viewer, preferredId, hiddenBottleIds());
       if (request === oceanRequest) set({ bottles, oceanWarning: warning, oceanLoading: false });
     } catch {
       if (request === oceanRequest) set({ oceanError: new Error('海の状態を取得できません。通信状況を確認し、読み込み直してください。'), oceanLoading: false });

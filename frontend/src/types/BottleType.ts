@@ -41,6 +41,7 @@ export interface BottleData extends BottleGraphData {
   interactions?: number;
   owner?: string;
   metadata_url?: string;
+  claimable?: boolean;
 }
 
 /**

@@ -1,3 +1,7 @@
+import dynamic from 'next/dynamic';
+import { clearHiddenBottles } from '../utils/hiddenBottles';
+import { toast } from 'sonner';
+const WalletConnectButton=dynamic(()=>import('../components/common/WalletConnectButton'),{ssr:false});
 import Navbar from '../components/common/Navbar';
 import SettingForm from '../components/setting/SettingForm';
 import WalletRpcDiagnostic from '../components/setting/WalletRpcDiagnostic';
@@ -10,7 +14,9 @@ export default function Setting() {
       <main className="container mx-auto px-4 py-8">
         <div className="max-w-2xl mx-auto">
           <h1 className="text-3xl font-bold mb-8 text-center">設定</h1>
+          <div className="mb-5 flex justify-center"><WalletConnectButton /></div>
           <SettingForm />
+          <button type="button" className="mt-4 text-sm underline" onClick={()=>{if(clearHiddenBottles())toast.success('この端末で隠した小瓶を戻しました');}}>隠した小瓶を戻す</button>
           <AppInfo />
           <WalletRpcDiagnostic />
         </div>

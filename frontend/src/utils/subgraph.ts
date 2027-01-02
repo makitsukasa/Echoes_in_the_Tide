@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { IS_AMOY } from '../constants/network';
 import { gatewayCandidates } from './ipfsGateways';
 import type { Address } from 'viem';
 import { BottleData, BottleMetadata, Bottle } from '../types/BottleType';
@@ -68,29 +69,37 @@ async function safeMap<V>(load: () => Promise<Map<string, V>>): Promise<Map<stri
   try { return await load(); } catch { return new Map(); }
 }
 
-export async function fetchDriftingBottles(excludedSender?: string): Promise<BottleResult<BottleData>> {
+export async function fetchDriftingBottles(excludedSender?: string, preferredId?: string, hiddenIds: readonly string[] = []): Promise<BottleResult<BottleData>> {
   const inv = await readOcean(excludedSender);
   if (inv.source === 'indexless') {
-    const bottles = await Promise.all(inv.bottles.map(async item => ({
+    const bottles = await Promise.all(inv.bottles.filter(item=>!hiddenIds.includes(item.id)).map(async item => ({
       id: item.id, tokenURI: item.tokenURI, sender: item.creator,
       metadata_url: ipfsToHttp(item.tokenURI), ...(await fetchBottleMetadata(item.tokenURI)),
     })));
-    return { bottles, warning: inv.warning ?? null };
+    return { bottles, warning: inv.warning ?? (inv.bottles.length && !bottles.length ? '非表示にした小瓶があります' : null) };
   }
   if (!inv.bottles.length) return { bottles: [], warning: null };
   let creators = new Map<string, string>();
   if (excludedSender) {
-    creators = await safeMap(() => graphCreators(inv.bottles.map(b => b.id)));
+    creators = IS_AMOY ? new Map() : await safeMap(() => graphCreators(inv.bottles.map(b => b.id)));
     if (inv.bottles.some(b => !creators.has(b.id))) {
-      for (const [id, sender] of await safeMap(() => readRecentCreators(inv.blockNumber))) creators.set(id, sender);
+      for (const [id, sender] of await safeMap(() => readRecentCreators(inv.blockNumber,inv.bottles.map(x=>x.id)))) creators.set(id, sender);
     }
   }
-  const { eligible, unknown } = eligibleOcean(inv.bottles, creators, excludedSender);
-  const bottles = await Promise.all(shuffled(eligible).slice(0, 3).map(async bottle => ({
+  // Unknown historical creators remain readable, but never claimable.
+  const { eligible } = eligibleOcean(inv.bottles, creators, excludedSender);
+  const unknown = excludedSender ? inv.bottles.filter(x=>!creators.has(x.id)) : [];
+  const known = eligible.filter(x=>!hiddenIds.includes(x.id));
+  const unreadableOwner = unknown.filter(x=>!hiddenIds.includes(x.id));
+  const candidates = [...shuffled(known), ...shuffled(unreadableOwner)];
+  const preferred = preferredId ? candidates.find(x=>x.id===preferredId) : undefined;
+  const draw = preferred ? [preferred, ...candidates.filter(x=>x.id!==preferred.id)].slice(0,3) : candidates.slice(0,3);
+  const bottles = await Promise.all(draw.map(async bottle => ({
     ...bottle, sender: creators.get(bottle.id), metadata_url: ipfsToHttp(bottle.tokenURI),
+    claimable: !excludedSender || creators.has(bottle.id),
     ...(await fetchBottleMetadata(bottle.tokenURI)),
   })));
-  const warning = unknown ? '一部の小瓶は送り主を確認できないため表示していません。時間をおいて読み込み直してください。' : null;
+  const warning = !draw.length && inv.bottles.some(x=>hiddenIds.includes(x.id)) ? '非表示にした小瓶があります' : null;
   return { bottles, warning };
 }
 
@@ -99,7 +108,7 @@ export async function fetchUserClaimedBottles(userAddress: string, continuation?
   if (!inv.bottles.length) return { bottles: [], warning: null };
   const claims = inv.source === 'indexless'
     ? new Map(inv.bottles.filter(b => b.claimedAt && b.claimedAt > 0).map(b => [b.id, b.claimedAt!]))
-    : await safeMap(() => graphClaims(userAddress, inv.bottles.map(b => b.id)));
+    : IS_AMOY ? new Map<string,number>() : await safeMap(() => graphClaims(userAddress, inv.bottles.map(b => b.id)));
   if (inv.source !== 'indexless' && inv.bottles.some(b => !claims.has(b.id))) {
     for (const [id, time] of await safeMap(() => readRecentClaims(userAddress as Address, inv.blockNumber))) claims.set(id, time);
   }

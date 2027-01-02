@@ -55,3 +55,11 @@ test('V4 requires explicit address and exact version, without altering V3 select
   const r=child({NEXT_PUBLIC_ECHOES_NETWORK:'amoy',NEXT_PUBLIC_AMOY_OCEAN_V4_ADDRESS:fixture},`const assert=require('node:assert/strict');const {assertIndexlessContract}=require('./utils/indexlessBottles');(async()=>{let version=3n;const rpc={getChainId:async()=>80002,readContract:async()=>version};await assert.rejects(assertIndexlessContract(rpc,'${fixture}'),/V4/);version=4n;await assertIndexlessContract(rpc,'${fixture}');})().catch(e=>{console.error(e);process.exitCode=1;});`);
   assert.equal(r.status,0,r.stderr);
 });
+
+test('verified existing Amoy V1 is a separate explicit selection and cannot become mainnet',()=>{
+ const amoy='0xA01f4A6b456122e1e745d113e61aaBe1AbEfB422';
+ assert.deepEqual(read({NEXT_PUBLIC_ECHOES_NETWORK:'amoy',NEXT_PUBLIC_AMOY_OCEAN_V1_ADDRESS:amoy}),{id:80002,explorer:'https://amoy.polygonscan.com',version:1,address:amoy});
+ assert.equal(read({NEXT_PUBLIC_AMOY_OCEAN_V1_ADDRESS:amoy}).address,legacy);
+ assert.notEqual(child({NEXT_PUBLIC_ECHOES_NETWORK:'amoy',NEXT_PUBLIC_AMOY_OCEAN_V1_ADDRESS:legacy},'require("./constants/contracts")').status,0);
+ assert.notEqual(child({NEXT_PUBLIC_ECHOES_NETWORK:'amoy',NEXT_PUBLIC_AMOY_OCEAN_V1_ADDRESS:amoy,NEXT_PUBLIC_AMOY_OCEAN_V3_ADDRESS:fixture},'require("./constants/contracts")').status,0);
+});

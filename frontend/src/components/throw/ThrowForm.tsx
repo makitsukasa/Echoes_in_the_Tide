@@ -9,6 +9,8 @@ import { ECHOES_CHAIN, ECHOES_CHAIN_LABEL, ECHOES_EXPLORER, USE_INLINE_IMAGE_MET
 import { BottleUploadMetadata } from '../../types/BottleType';
 import { useAccount } from 'wagmi';
 import { Base64 } from 'js-base64';
+import dynamic from 'next/dynamic';
+const WalletConnectButton=dynamic(()=>import('../common/WalletConnectButton'),{ssr:false});
 
 const MAX_DESCRIPTION_LENGTH = 200;
 const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
@@ -16,6 +18,7 @@ const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
 export const ThrowForm = () => {
   const router = useRouter();
   const [message, setMessage] = useState('');
+  const [connectIntent,setConnectIntent]=useState(false);
   const [image, setImage] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
@@ -42,7 +45,7 @@ export const ThrowForm = () => {
 
     if (busy.current || uncertainHash) return;
     if (!isConnected) {
-      toast.error('ウォレットを接続してください');
+      setConnectIntent(true);
       return;
     }
 
@@ -137,7 +140,7 @@ export const ThrowForm = () => {
           id="message"
           rows={4}
           className="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500"
-          placeholder="海に流すメッセージを入力してください..."
+          placeholder="今日見た景色や、ふと思ったこと。"
           value={message}
           onChange={(e) => setMessage(e.target.value)}
           maxLength={MAX_DESCRIPTION_LENGTH}
@@ -154,15 +157,16 @@ export const ThrowForm = () => {
         onImageChange={handleImageChange}
       />
 
-      <p className="text-xs text-gray-500">公開された内容は削除できません。</p>
+      <p className="text-xs text-gray-500">誰でも読むことができ、流した内容は後から消せません。個人情報は書かないでください。</p>
       {uncertainHash && !isLoading && !isUploading && <p role="alert" className="text-sm text-red-700">取引結果未確認です。再送せず<a className="underline" href={`${ECHOES_EXPLORER}/tx/${uncertainHash}`} target="_blank" rel="noreferrer">取引を確認</a>してください。</p>}
+      {connectIntent&&!isConnected&&<div className="bg-stone-50 rounded p-3 text-sm"><p>流すにはウォレットとガス代が必要です。</p><WalletConnectButton /></div>}
       <div className="flex justify-center">
         <button
           type="submit"
           className="px-6 py-3 bg-blue-500 text-white font-medium rounded-md hover:bg-blue-600 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 disabled:opacity-50"
           disabled={isLoading || isUploading || !!uncertainHash} aria-busy={isLoading || isUploading}
         >
-          送信
+          流す
         </button>
       </div>
     </form>

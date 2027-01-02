@@ -1,5 +1,9 @@
 import BottleImage from './BottleImage';
-import { MouseEvent } from 'react';
+import { MouseEvent,useState } from 'react';
+import dynamic from 'next/dynamic';
+import { saveLetter } from '../../utils/localLetters';
+import { toast } from 'sonner';
+const WalletConnectButton=dynamic(()=>import('./WalletConnectButton'),{ssr:false});
 import { ECHOES_CHAIN_LABEL } from '../../constants/network';
 import { Bottle } from '../../types/BottleType';
 
@@ -15,9 +19,13 @@ interface BottleModalProps {
   claimDisabled?: boolean;
   isClaiming?: boolean;
   isWrongChain?: boolean;
+  onHide?: () => void;
+  creatorUnknown?: boolean;
 }
 
-export default function BottleModal({ bottle, sampleMessage, generatedPreview = false, onClaimGenerated, onClose, showClaimButton = false, isConnected = false, onClaim, claimDisabled = false, isClaiming = false, isWrongChain = false }: BottleModalProps) {
+export default function BottleModal({ bottle, sampleMessage, generatedPreview = false, onClaimGenerated, onClose, showClaimButton = false, isConnected = false, onClaim, claimDisabled = false, isClaiming = false, isWrongChain = false, onHide, creatorUnknown=false }: BottleModalProps) {
+  const [showImage,setShowImage]=useState(false);
+  const [showConnect,setShowConnect]=useState(false);
   const basePath = process.env.NEXT_PUBLIC_BASE_PATH || "";
   const title = generatedPreview || bottle?.generated ? "海が紡いだ小瓶" : sampleMessage ? "見本の小瓶" : "小瓶の中身";
   const handleModalClick = (e: MouseEvent) => {
@@ -35,12 +43,11 @@ export default function BottleModal({ bottle, sampleMessage, generatedPreview = 
         <h2 className="text-xl font-bold mb-4">{title}</h2>
         {generatedPreview || bottle?.generated ? <p className="text-sm text-gray-600 mb-3">創作の言葉</p> : sampleMessage && <p className="text-sm text-gray-600 mb-3">見本・実際の海の小瓶ではありません</p>}
         <p className="text-gray-700 mb-4 whitespace-pre-wrap break-words">{sampleMessage || bottle?.description || "メッセージの内容を取得できませんでした。"}</p>
-        {bottle?.image ? (
-          <BottleImage key={bottle.image}
+        {bottle?.image ? (showImage ? <BottleImage key={bottle.image}
             src={bottle.image}
             alt="小瓶の中身"
             className="w-full h-48 object-contain rounded-lg"
-          />
+          /> : <button type="button" onClick={()=>setShowImage(true)} className="w-full h-24 rounded-lg border border-stone-200 text-stone-700">写真を見る</button>
         ) : <img src={`${basePath}/bottle.webp`} alt="小瓶" className="w-full h-48 object-contain rounded-lg" />}
         <div className="mt-4 flex flex-col gap-2">
           <div className="flex justify-between items-center">
@@ -49,11 +56,11 @@ export default function BottleModal({ bottle, sampleMessage, generatedPreview = 
             )}
             {((!sampleMessage && bottle && showClaimButton) || (generatedPreview && onClaimGenerated)) && (
               <button
-                onClick={() => { if (!isConnected) return; if (generatedPreview) onClaimGenerated?.(); else if (bottle) onClaim?.(bottle); }}
-                disabled={!isConnected || claimDisabled} aria-busy={isClaiming}
+                onClick={() => { if (!isConnected) {setShowConnect(true);return;} if (generatedPreview) onClaimGenerated?.(); else if (bottle) onClaim?.(bottle); }}
+                disabled={isConnected && (claimDisabled || creatorUnknown)} aria-busy={isClaiming}
                 className="px-4 py-2 bg-green-600 text-white rounded-md hover:bg-green-700 transition-colors duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                {!isConnected ? 'ウォレットを接続してください' : isWrongChain ? `${ECHOES_CHAIN_LABEL} に切り替えてください` : '拾う'}
+                {creatorUnknown && isConnected ? '確認中' : isWrongChain ? `${ECHOES_CHAIN_LABEL} に切り替えてください` : '拾う'}
               </button>
             )}
             <button
@@ -64,6 +71,9 @@ export default function BottleModal({ bottle, sampleMessage, generatedPreview = 
               閉じる
             </button>
           </div>
+          {showConnect&&!isConnected&&<div className="bg-stone-50 rounded-lg p-3 text-sm text-stone-700"><p>拾うにはウォレットとガス代が必要です。</p><WalletConnectButton /></div>}
+          {bottle?.description&&showClaimButton&&<button type="button" className="text-xs underline text-stone-600 self-start" onClick={()=>{if(saveLetter(bottle.id,bottle.description!,bottle.name))toast.success('この端末の便りに保存しました');else toast.error('便りを保存できませんでした');}}>この端末に便りを残す</button>}
+          {onHide&&<button type="button" onClick={onHide} className="text-xs underline text-stone-600 self-start">この小瓶を隠す</button>}
         </div>
       </div>
     </div>
