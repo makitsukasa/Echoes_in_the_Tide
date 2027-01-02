@@ -140,3 +140,40 @@ check the wallet before retrying. The four new fake-wallet tests and all 31
 frontend tests passed, TypeScript and lint passed (six existing image warnings).
 No live wallet send or public-chain transaction was performed; this does not
 explain or resolve the earlier MetaMask -32603 and does not lift the production hold.
+
+
+## Pre-hash concurrent submission guard (2027-01-02)
+
+Reproduced two wallet sends when a second independently mounted transaction
+hook called execute while the first was awaiting the wallet's confirmation
+(no hash yet). The original guard was per hook; navigation can remount a
+form and discard that guard. Use one module-level active submission per
+chain/contract/account, reflected by the existing loading UI, and the
+browser's same-origin Web Locks API when available. A competing request is
+rejected, not queued. Durable pending-hash storage is checked after acquiring
+the lock. A declined or confirmed request releases the lock. No automatic
+retry or additional wallet permissions are granted.
+
+Actual hook regression tests (two instances, two independent VM documents
+with a shared mock Web Locks/storage, release on rejection and success)
+plus existing pending/diagnosis tests: 34/34 passed, types passed, lint
+0 errors (six existing image warnings). Web Locks availability is limited
+to supported secure contexts. The same-document guard works without Web
+Locks; this does not guarantee pre-hash exclusion across tabs or browsers.
+If storage itself cannot write, a full reload or different document may
+not know the unresolved hash; no claim is made otherwise.
+
+An additional independent MetaMask test was attempted with the official
+Chrome for Testing 159 and official MetaMask release 13.61.1
+(checksum matched vendor SHA256SUMS), a freshly generated disposable
+wallet and local chain 31337. Local OceanV4 deployment succeeded; Chrome
+could not start its isolated persistent profile because process singleton
+AF_UNIX socket creation was denied (EPERM) by the current environment.
+No wallet connection, signed send or image receipt occurred in this trial.
+No live user wallet, credential or public network used. Do not treat this
+as a reproduction or correction of the user's -32603. The next practical
+step is a supported isolated extension environment with normal permissions,
+re-authorize the test account after network selection, verify account and
+chain, execute the same preflight/send request once and verify the actual
+receipt/tokenURI. Public Amoy remains separate and requires independent
+free test funds. Mainnet deployment and public image posting remain held.

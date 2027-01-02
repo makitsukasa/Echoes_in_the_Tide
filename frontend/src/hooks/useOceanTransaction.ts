@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 import { useAccount, usePublicClient, useWriteContract } from 'wagmi';
 import { ECHOES_CHAIN, ECHOES_CHAIN_LABEL, USE_INLINE_IMAGE_METADATA } from '../constants/network';
 import { toast } from 'sonner';
@@ -17,6 +17,9 @@ const pending = new Map<string, Hash>();
 // Only a failed local write makes memory authoritative over durable storage.
 // Successful writes still follow storage changes from other tabs.
 const unpersisted = new Set<string>();
+// All mounted hook instances share the pre-hash guard. Navigation can remount
+// the form while the previous wallet confirmation is still open.
+const activeSubmissions = new Set<string>();
 const storageKey = (address: string) => 'echoes-pending-' + ECHOES_CHAIN.id + '-' + (OCEAN_CONTRACT_VERSION >= 2 ? OCEAN_CONTRACT_ADDRESS.toLowerCase() + '-' : '') + address.toLowerCase();
 const readPending = (address?: string): Hash | null => {
   if (!address || typeof window === 'undefined') return null;
@@ -58,14 +61,13 @@ export function useOceanTransaction() {
   const { writeContractAsync } = useWriteContract();
   const client = usePublicClient({ chainId: ECHOES_CHAIN.id });
   const { isConnected, chainId, address } = useAccount();
-  const busy = useRef(false);
-  const [isLoading, setLoading] = useState(false);
+  const isLoading = useSyncExternalStore(subscribe, () => !!address && activeSubmissions.has(storageKey(address)), () => false);
   const pendingHash = useSyncExternalStore(subscribe, () => readPending(address), () => null);
 
   // On a fresh visit, clear only a transaction with a confirmed receipt. Never
   // infer rejection after a timeout; a later confirmation is possible.
   useEffect(() => {
-    if (!address || !pendingHash || !client || isLoading || busy.current) return;
+    if (!address || !pendingHash || !client || isLoading) return;
     let active = true;
     client.getTransactionReceipt({ hash: pendingHash }).then(() => {
       if (active && readPending(address) === pendingHash) writePending(address, null);
@@ -75,8 +77,34 @@ export function useOceanTransaction() {
 
   async function execute(action: { type: 'mint'; uri: string } | { type: 'claim'; id: string } | { type: 'generated'; seed: number }) {
     if (action.type === 'generated' && (OCEAN_CONTRACT_VERSION < 3 || !Number.isInteger(action.seed) || action.seed < 0 || action.seed >= (OCEAN_CONTRACT_VERSION === 4 ? 96 : 512))) throw new Error('生成小瓶を利用できません');
-    if (busy.current) throw new Error('処理中です');
     if (!isConnected || !address) { toast.error('ウォレットを接続してください'); throw new Error('not connected'); }
+    const key = storageKey(address);
+    const busyError = () => { toast.error('処理中です'); throw new Error('処理中です'); };
+    if (activeSubmissions.has(key)) busyError();
+    activeSubmissions.add(key);
+    window.dispatchEvent(new Event(pendingEvent));
+    try {
+      // A secure-context browser's Web Locks also serialize tabs on this
+      // origin. Do not queue sends: an older confirmation must finish before
+      // the user can deliberately start a new request. Always check pending
+      // storage after acquiring the lock, never before it.
+      if (typeof navigator !== 'undefined' && navigator.locks) {
+        await navigator.locks.request(key, { ifAvailable: true }, async lock => {
+          if (!lock) busyError();
+          await run(action, address);
+        });
+      } else {
+        // Older browsers still get the same-document guard and persisted
+        // pending hash check, but cannot guarantee pre-hash cross-tab exclusion.
+        await run(action, address);
+      }
+    } finally {
+      activeSubmissions.delete(key);
+      window.dispatchEvent(new Event(pendingEvent));
+    }
+  }
+
+  async function run(action: { type: 'mint'; uri: string } | { type: 'claim'; id: string } | { type: 'generated'; seed: number }, address: `0x${string}`) {
     // Upload/signature preparation can outlive the render that initiated it.
     const state = wagmiConfig.state;
     const connection = state.current && state.connections.get(state.current);
@@ -87,8 +115,6 @@ export function useOceanTransaction() {
     if (chainId !== ECHOES_CHAIN.id || connection.chainId !== ECHOES_CHAIN.id) { toast.error(`${ECHOES_CHAIN_LABEL} に切り替えてください`); throw new Error('wrong chain'); }
     if (!client) { toast.error(`${ECHOES_CHAIN_LABEL} に接続できません`); throw new Error('no client'); }
     if (readPending(address)) { toast.error('前回の取引結果が未確認です。ウォレットで確認してください。'); throw new Error('uncertain receipt'); }
-    busy.current = true;
-    setLoading(true);
     let hash: Hash | undefined;
     let replaced = false;
     let stage: TransactionStage = 'verify';
@@ -149,10 +175,8 @@ export function useOceanTransaction() {
       const diagnosis = transactionDiagnosis(err, stage, !!hash);
       toast.error(diagnosis.message, { description: '確認コード: '+diagnosis.code + (diagnosis.safeDetails ? ' / '+diagnosis.safeDetails : '') + (stage === 'wallet' && diagnosis.code !== 'W-CANCEL' ? ' / 再試行前にウォレットの送信状況を確認してください。' : ''), duration: 15000 });
       throw err;
-    } finally {
-      busy.current = false;
-      setLoading(false);
     }
   }
   return { execute, isLoading, uncertainHash: pendingHash };
 }
+
