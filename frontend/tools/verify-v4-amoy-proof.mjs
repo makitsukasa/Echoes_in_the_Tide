@@ -36,12 +36,18 @@ export async function verifyAmoyImageProof({proof,client,readImage}){
  // A receipt verifies transaction effects, not which wallet software produced it.
  return {address,bottle,tokenId,cid};
 }
-async function publicImage(cid){
- const r=await fetch('https://ipfs.io/ipfs/'+cid,{redirect:'error',signal:AbortSignal.timeout(20000)});
- if(!r.ok||!r.body||!r.headers.get('content-type')?.startsWith('image/'))throw Error('Public IPFS image not available');
- const reader=r.body.getReader(),chunks=[];let size=0;
- try{while(true){const {value,done}=await reader.read();if(done)break;size+=value.length;if(size>5*1024*1024)throw Error('Image exceeds proof size limit');chunks.push(value);}}finally{await reader.cancel();}
- return Buffer.concat(chunks);
+export async function publicImage(cid,fetchImage=fetch){
+ if(!/^(Qm[1-9A-HJ-NP-Za-km-z]{44}|b[a-z2-7]+)$/.test(cid))throw Error('Invalid image CID');
+ for(const host of ['ipfs.io','ipfs.filebase.io','gateway.pinata.cloud']){
+  try{
+   const r=await fetchImage('https://'+host+'/ipfs/'+cid,{redirect:'error',signal:AbortSignal.timeout(20000)});
+   if(!r.ok||!r.body||!r.headers.get('content-type')?.startsWith('image/'))continue;
+   const reader=r.body.getReader(),chunks=[];let size=0;
+   try{while(true){const {value,done}=await reader.read();if(done)break;size+=value.length;if(size>5*1024*1024)throw Error('Image exceeds proof size limit');chunks.push(value);}}finally{await reader.cancel();}
+   if(size)return Buffer.concat(chunks);
+  }catch{}
+ }
+ throw Error('Public IPFS image not available from verified gateways');
 }
 export function verifyPublicAmoyProof(proof){
  const client=createPublicClient({chain:polygonAmoy,transport:fallback([http('https://polygon-amoy-bor-rpc.publicnode.com',{timeout:15000,retryCount:0}),http('https://polygon-amoy.drpc.org',{timeout:15000,retryCount:0})]),cacheTime:0});

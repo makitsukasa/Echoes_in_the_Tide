@@ -45,3 +45,11 @@ test('Amoy evidence rejects missing independent record and wrong network before 
  await assert.rejects(verifyAmoyImageProof({proof:{...proof,independentlyVerifiedMetaMask:false}}),/record/);
  await assert.rejects(verifyAmoyImageProof({proof,client:{getChainId:async()=>137}}),/network/);
 });
+
+test('public proof gateway fallback skips rate-limited IPFS and preserves Filebase PNG bytes',async()=>{
+ const {publicImage}=await import('../tools/verify-v4-amoy-proof.mjs');
+ const urls=[],cid='QmVqM9MrHZDoTHgiQWBFMCoiK5ZnZVWJg1qjYDNwexd7xa',png=Buffer.from('89504e470d0a1a0a','hex');
+ const got=await publicImage(cid,async url=>{urls.push(url);return urls.length===1?new Response(null,{status:429}):new Response(png,{headers:{'content-type':'image/png'}});});
+ assert.deepEqual(got,png);assert.deepEqual(urls,['https://ipfs.io/ipfs/'+cid,'https://ipfs.filebase.io/ipfs/'+cid]);
+ await assert.rejects(publicImage('bad/cid',()=>assert.fail('unexpected fetch')),/Invalid image CID/);
+});
