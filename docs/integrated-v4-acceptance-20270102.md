@@ -127,3 +127,16 @@ Public Amoy remains read-only tested only for the candidate image path.
 No live V4 public contract was deployed, no actual current-MetaMask
 transaction success verified, no user wallet or real funds used. The
 test account and Chrome profile are disposable isolated artifacts.
+
+## Pending broadcast storage regression (2027-01-02)
+
+The hook previously ignored its in-memory broadcast hash if storage reads succeeded
+but writes failed. The regression was reproduced offline through the actual hook
+execute/receipt-timeout path (2 of 4 new tests failed, including a repriced hash).
+Only unsaved broadcasts now take precedence over storage; successful storage
+writes still follow cross-tab changes. A verified receipt clears the same-session
+fallback. If persistence is unavailable, memory cannot survive a full reload;
+check the wallet before retrying. The four new fake-wallet tests and all 31
+frontend tests passed, TypeScript and lint passed (six existing image warnings).
+No live wallet send or public-chain transaction was performed; this does not
+explain or resolve the earlier MetaMask -32603 and does not lift the production hold.
