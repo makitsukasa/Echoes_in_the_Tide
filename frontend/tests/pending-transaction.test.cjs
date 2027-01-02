@@ -11,14 +11,15 @@ const compiled = ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKin
 const H1='0x'+'11'.repeat(32), H2='0x'+'22'.repeat(32);
 const address='0x'+'aa'.repeat(20), ocean='0x'+'bb'.repeat(20);
 const key='echoes-pending-80002-'+ocean+'-'+address;
-function scenario({failWrite=false,failRead=false,replace=false,holdSend=false,receiptSuccess=false,failSend=false,sharedStorage,locks}={}){
-  const values=sharedStorage||new Map(), events=new EventTarget();
+function scenario({failWrite=false,failRead=false,replace=false,holdSend=false,receiptSuccess=false,failSend=false,sharedStorage,locks,provider,inline=false}={}){
+  const values=sharedStorage||new Map(), events=new EventTarget(), toasts=[];
   let sends=0, confirmed=false, effects=[], states=[], index=0;
   const instances=new Map();
   let release, enter;
   const entered=new Promise(r=>enter=r);
   const gate=new Promise(r=>release=r);
   const client={
+    estimateContractGas: async()=>123n,
     waitForTransactionReceipt: async ({onReplaced})=>{
       if(receiptSuccess)return {status:'success'};
       if(replace){failWrite=true;onReplaced({reason:'repriced',transaction:{hash:H2}});}
@@ -34,13 +35,13 @@ function scenario({failWrite=false,failRead=false,replace=false,holdSend=false,r
       useSyncExternalStore(_subscribe,snapshot){return snapshot();}
     },
     wagmi:{useWriteContract:()=>({writeContractAsync:async()=>{sends++;enter();if(holdSend)await gate;if(failSend){failSend=false;throw new Error('user rejected');}return H1;}}),usePublicClient:()=>client,useAccount:()=>({isConnected:true,address,chainId:80002})},
-    '../constants/network':{ECHOES_CHAIN:{id:80002},ECHOES_CHAIN_LABEL:'fixture',USE_INLINE_IMAGE_METADATA:false},
-    sonner:{toast:{error(){},success(){}}},
+    '../constants/network':{ECHOES_CHAIN:{id:80002},ECHOES_CHAIN_LABEL:'fixture',USE_INLINE_IMAGE_METADATA:inline},
+    sonner:{toast:{error(message,options){toasts.push({message,options});},success(message){toasts.push({message});}}},
     '../constants/contracts':{OCEAN_ABI:[],OCEAN_CONTRACT_ADDRESS:ocean,OCEAN_CONTRACT_VERSION:4},
     '../utils/indexlessBottles':{assertIndexlessContract:async()=>{}},
-    '../utils/wagmi':{wagmiConfig:{state:{current:'mock',connections:new Map([['mock',{accounts:[address],chainId:80002}]])}}},
-    '../utils/walletRpcCheck':{},
-    '../utils/transactionDiagnostics':{transactionDiagnosis:()=>({message:'fixture',code:'PENDING'})}
+    '../utils/wagmi':{wagmiConfig:{state:{current:'mock',connections:new Map([['mock',{accounts:[address],chainId:80002,connector:{getProvider:async()=>provider}}]])}}},
+    '../utils/walletRpcCheck':inline?require('../.test-build/utils/walletRpcCheck.js'):{},
+    '../utils/transactionDiagnostics':inline?require('../.test-build/utils/transactionDiagnostics.js'):{transactionDiagnosis:()=>({message:'fixture',code:'PENDING'})}
   };
   const module={exports:{}};
   const localStorage={getItem:k=>{if(failRead)throw new Error('blocked read');return values.get(k)??null;},
@@ -49,7 +50,7 @@ function scenario({failWrite=false,failRead=false,replace=false,holdSend=false,r
   vm.runInNewContext(compiled,{exports:module.exports,require:n=>{if(!Object.hasOwn(mocks,n))throw new Error('unexpected require '+n);return mocks[n];},window:events,localStorage,Event,...(locks?{navigator:{locks}}:{})});
   function render(instance='default'){index=0;effects=[];states=instances.get(instance)||[];instances.set(instance,states);return module.exports.useOceanTransaction();}
   async function flushEffects(){for(const f of effects)f();await new Promise(resolve=>setImmediate(resolve));}
-  return {render,flushEffects,values,waitForSend:()=>entered,releaseSend:()=>release(),get sends(){return sends;},confirm:()=>{confirmed=true;},setFailWrite:v=>{failWrite=v;}};
+  return {render,flushEffects,values,toasts,waitForSend:()=>entered,releaseSend:()=>release(),get sends(){return sends;},confirm:()=>{confirmed=true;},setFailWrite:v=>{failWrite=v;}};
 }
 const claim={type:'claim',id:'1'};
 test('readable storage with failed write retains broadcast hash and prevents second send after timeout',async()=>{
@@ -164,4 +165,62 @@ test('Web Lock and same-document guard release on wallet rejection and confirmed
   assert.equal(b.sends,2);
   assert.equal(b.render().isLoading,false);
   assert.equal(sharedStorage.size,0);
+});
+
+const mint={type:'mint',uri:'ipfs://fixture'};
+function permissionScenario({code=4100,isMetaMask=true,rejectPermission=false}={}){
+  const calls=[];let granted=false;
+  const provider={isMetaMask,request:async req=>{
+    calls.push(req.method);
+    if(req.method==='eth_chainId')return '0x13882';
+    if(req.method==='eth_accounts')return [address];
+    if(req.method==='eth_call')return '0x';
+    if(req.method==='eth_estimateGas')return '0x7b';
+    if(req.method==='wallet_requestPermissions'){
+      if(rejectPermission)throw Object.assign(new Error('user rejected'),{code:4001});
+      granted=true;
+      return [{parentCapability:'eth_accounts'}];
+    }
+    assert.equal(req.method,'eth_sendTransaction');
+    if(!granted)throw Object.assign(new Error('fixture wallet rejected'),{code});
+    return H1;
+  }};
+  return {calls,...scenario({provider,inline:true,receiptSuccess:true})};
+}
+test('actual hook provides only explicit recovery action after true MetaMask send 4100, then checks permission, not a send',async()=>{
+  const s=permissionScenario();
+  await assert.rejects(s.render().execute(mint),e=>e.code===4100);
+  const recovery=s.toasts.find(t=>t.options?.action)?.options.action;
+  assert.equal(recovery.label,'接続を確認');
+  assert.equal(s.calls.filter(m=>m==='wallet_requestPermissions').length,0);
+  assert.equal(s.calls.filter(m=>m==='eth_sendTransaction').length,1);
+  await recovery.onClick();
+  assert.equal(s.calls.filter(m=>m==='wallet_requestPermissions').length,1);
+  assert.equal(s.calls.filter(m=>m==='eth_sendTransaction').length,1);
+  await s.render().execute(mint); // deliberately new user action
+  assert.equal(s.calls.filter(m=>m==='eth_sendTransaction').length,2);
+  assert.equal(s.calls.filter(m=>m==='wallet_requestPermissions').length,1);
+  assert.equal(s.values.size,0);
+});
+test('hook recovery is unavailable for other wallets or -32603 and never clears a pending hash or resends if permission declined',async()=>{
+  for(const options of [{code:-32603},{isMetaMask:false}]){
+    const s=permissionScenario(options);
+    await assert.rejects(s.render().execute(mint));
+    assert.ok(!s.toasts.some(t=>t.options?.action));
+    assert.equal(s.calls.filter(m=>m==='wallet_requestPermissions').length,0);
+  }
+  const s=permissionScenario({rejectPermission:true});
+  await assert.rejects(s.render().execute(mint));
+  const recovery=s.toasts.find(t=>t.options?.action).options.action;
+  // A hash appeared in another tab after the toast was shown. Clicking the
+  // now-stale action must not touch the wallet or pending receipt.
+  s.values.set(key,H2);
+  await recovery.onClick();
+  assert.equal(s.values.get(key),H2);
+  assert.equal(s.calls.filter(m=>m==='wallet_requestPermissions').length,0);
+  s.values.delete(key);
+  await recovery.onClick();
+  assert.equal(s.calls.filter(m=>m==='wallet_requestPermissions').length,1);
+  assert.equal(s.calls.filter(m=>m==='eth_sendTransaction').length,1);
+  assert.equal(s.render().isLoading,false);
 });

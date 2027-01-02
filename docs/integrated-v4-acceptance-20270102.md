@@ -222,3 +222,52 @@ The original user's Amoy RPC -32603 is still not reproduced or proven
 fixed; a public Amoy image mint through real MetaMask and a new V4 public
 contract are still unverified. Do not represent these local hashes as
 Polygonscan transactions; mainnet remains on hold.
+
+
+## Controlled permission comparison and narrow 4100 recovery (2027-01-02 17:52–17:53 JST)
+
+Repeated in another completely new disposable MetaMask profile/account,
+same test chain 31337 and V4 contract. Before re-approval, the ordinary
+`wallet_getPermissions` response already listed permitted chain 0x7a69,
+and `eth_accounts` matched the test sender. With the exact address
+representation returned by the provider, both public and wallet
+preflight/estimation succeeded (383,000; padded 459,600). Nonetheless
+the actual `eth_sendTransaction` returned explicit 4100 in 15ms and
+local nonce stayed latest/pending 0/0. Thus checking addresses and
+reported permitted chains alone is insufficient in this observed case.
+
+On the same account and chain, without changing the transaction
+parameters, wallet, contract, balance or nonce, the ordinary
+`wallet_requestPermissions` connection prompt was approved. The same
+candidate request again estimated 383,000, reached the real confirmation
+UI, was signed and broadcast, and local receipt/tokenURI for token 0
+matched exactly:
+`0xfc7bc3d590d58d760eebef3f3e7ab2bd851364b5353f10315be5cd992df15395`.
+Both test profiles and local processes were stopped and removed. This
+is a controlled demonstration of the local 4100 recovery, not a
+demonstration of the user's separate Amoy -32603 failure.
+
+The app now distinguishes a direct 4100 from the genuine MetaMask
+provider's checked mint send from unrelated or local validation
+errors. Only that case adds one explicit action to the existing error
+toast: 接続を確認. Its user-invoked callback holds the same submission
+lock, refuses a changed connector/account/chain or outstanding hash,
+requests standard account permissions, and checks chain/account before
+and after. It never retries sending. After success the user may choose
+to submit again. Normal mint, other wallets, generic -32603, account
+mismatch, receipt-unknown and declined permissions do not automatically
+request new permissions or submit. No additional prompt on normal
+connection, no additional permanent interface text.
+
+Four new regression tests exercise the actual helper and hook: direct
+4100-only recovery, chain/account changes and declined permissions,
+explicit toast action then manual new send, stale action with a pending
+hash, other wallets and -32603. All 38 frontend tests passed, TypeScript
+passed, lint 0 errors/6 existing image warnings. Production-shaped
+static Next build (fixture address, chain 137, inline candidate) exported
+all pages with pre-existing optional connector dependency warnings; no
+publication or live RPC send. The new toast action is tested at the
+actual hook entrypoint with mock provider; its real browser rendering
+was not re-exercised. The genuine extension confirmation, refusal and
+successful local transaction were verified independently as detailed
+above. Public Amoy image mint and user -32603 remain unverified.

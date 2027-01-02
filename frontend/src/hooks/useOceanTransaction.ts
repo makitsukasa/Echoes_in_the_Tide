@@ -6,7 +6,7 @@ import { OCEAN_ABI, OCEAN_CONTRACT_ADDRESS, OCEAN_CONTRACT_VERSION } from '../co
 import { assertIndexlessContract } from '../utils/indexlessBottles';
 import { wagmiConfig } from '../utils/wagmi';
 import type { Hash } from 'viem';
-import { asRpcProvider, checkWalletCall, mintRequest, sendCheckedMint } from '../utils/walletRpcCheck';
+import { asRpcProvider, checkWalletCall, mintRequest, sendCheckedMint, MetaMaskSendUnauthorizedError, refreshMetaMaskPermission } from '../utils/walletRpcCheck';
 import { transactionDiagnosis, type TransactionStage } from '../utils/transactionDiagnostics';
 
 // A transaction hash is public chain data, not a credential. Keep an unresolved
@@ -78,6 +78,10 @@ export function useOceanTransaction() {
   async function execute(action: { type: 'mint'; uri: string } | { type: 'claim'; id: string } | { type: 'generated'; seed: number }) {
     if (action.type === 'generated' && (OCEAN_CONTRACT_VERSION < 3 || !Number.isInteger(action.seed) || action.seed < 0 || action.seed >= (OCEAN_CONTRACT_VERSION === 4 ? 96 : 512))) throw new Error('生成小瓶を利用できません');
     if (!isConnected || !address) { toast.error('ウォレットを接続してください'); throw new Error('not connected'); }
+    await withSubmissionLock(address, () => run(action, address));
+  }
+
+  async function withSubmissionLock(address: string, task: () => Promise<void>) {
     const key = storageKey(address);
     const busyError = () => { toast.error('処理中です'); throw new Error('処理中です'); };
     if (activeSubmissions.has(key)) busyError();
@@ -91,12 +95,12 @@ export function useOceanTransaction() {
       if (typeof navigator !== 'undefined' && navigator.locks) {
         await navigator.locks.request(key, { ifAvailable: true }, async lock => {
           if (!lock) busyError();
-          await run(action, address);
+          await task();
         });
       } else {
         // Older browsers still get the same-document guard and persisted
         // pending hash check, but cannot guarantee pre-hash cross-tab exclusion.
-        await run(action, address);
+        await task();
       }
     } finally {
       activeSubmissions.delete(key);
@@ -118,6 +122,7 @@ export function useOceanTransaction() {
     let hash: Hash | undefined;
     let replaced = false;
     let stage: TransactionStage = 'verify';
+    let mintProvider: ReturnType<typeof asRpcProvider> | undefined;
     try {
       if (OCEAN_CONTRACT_VERSION >= 2) await assertIndexlessContract(client, OCEAN_CONTRACT_ADDRESS as `0x${string}`);
       const args = { address: OCEAN_CONTRACT_ADDRESS as `0x${string}`, abi: OCEAN_ABI, chainId: ECHOES_CHAIN.id, account: address } as const;
@@ -125,7 +130,6 @@ export function useOceanTransaction() {
       // the wallet to send, and retain a margin over the read-only estimate.
       // Only the wallet can approve the transaction.
       let gas: bigint | undefined;
-      let mintProvider: ReturnType<typeof asRpcProvider> | undefined;
       let checkedRequest: ReturnType<typeof mintRequest> | undefined;
       if (action.type === 'mint') {
         stage = 'estimate';
@@ -173,7 +177,25 @@ export function useOceanTransaction() {
       toast.success(action.type === 'mint' ? '小瓶を流しました！' : '小瓶を拾いました！');
     } catch (err) {
       const diagnosis = transactionDiagnosis(err, stage, !!hash);
-      toast.error(diagnosis.message, { description: '確認コード: '+diagnosis.code + (diagnosis.safeDetails ? ' / '+diagnosis.safeDetails : '') + (stage === 'wallet' && diagnosis.code !== 'W-CANCEL' ? ' / 再試行前にウォレットの送信状況を確認してください。' : ''), duration: 15000 });
+      const details = { description: '確認コード: '+diagnosis.code + (diagnosis.safeDetails ? ' / '+diagnosis.safeDetails : '') + (stage === 'wallet' && diagnosis.code !== 'W-CANCEL' ? ' / 再試行前にウォレットの送信状況を確認してください。' : ''), duration: 15000 };
+      if (!hash && mintProvider && err instanceof MetaMaskSendUnauthorizedError) {
+        // Never request permissions automatically and never retry sending.
+        // The single recovery button is a separate, explicit user action.
+        const provider = mintProvider;
+        toast.error(diagnosis.message, { ...details, action: { label: '接続を確認', onClick: async () => {
+          try {
+            await withSubmissionLock(address, async () => {
+              const state = wagmiConfig.state;
+              const current = state.current && state.connections.get(state.current);
+              if (!current || current.connector !== connection.connector || current.accounts[0]?.toLowerCase() !== address.toLowerCase() || current.chainId !== ECHOES_CHAIN.id || readPending(address)) throw new Error('wallet changed or pending');
+              await refreshMetaMaskPermission(provider, ECHOES_CHAIN.id, address);
+            });
+            toast.success('接続を確認しました。もう一度送信してください。');
+          } catch { toast.error('接続を確認できませんでした。'); }
+        } } });
+      } else {
+        toast.error(diagnosis.message, details);
+      }
       throw err;
     }
   }

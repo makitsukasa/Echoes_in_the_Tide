@@ -51,3 +51,41 @@ test('checked mint sends exactly once using the preflight object and rejects mis
  const failed=[];await assert.rejects(sendCheckedMint({request:async req=>{failed.push(req.method);if(req.method==='eth_chainId')return '0x13882';if(req.method==='eth_accounts')return [tx.from];throw Error('refused')}},80002,tx),/refused/);
  assert.equal(failed.filter(m=>m==='eth_sendTransaction').length,1);
 });
+
+const { MetaMaskSendUnauthorizedError, refreshMetaMaskPermission } = require('../.test-build/utils/walletRpcCheck.js');
+test('only explicit MetaMask send 4100 exposes separate permission recovery; no automatic permission request or resend',async()=>{
+  const tx=mintRequest('0x00000000000000000000000000000000000000a1','0x00000000000000000000000000000000000000b1','ipfs://fixture',123n);
+  for(const [isMetaMask,code,expected] of [[true,4100,true],[true,-32603,false],[false,4100,false]]) {
+    const calls=[];
+    const p={isMetaMask,request:async req=>{
+      calls.push(req.method);
+      if(req.method==='eth_chainId')return '0x13882';
+      if(req.method==='eth_accounts')return [tx.from];
+      throw Object.assign(new Error('fixture'),{code});
+    }};
+    await assert.rejects(sendCheckedMint(p,80002,tx),e=>(e instanceof MetaMaskSendUnauthorizedError)===expected);
+    assert.deepEqual(calls,['eth_chainId','eth_accounts','eth_sendTransaction']);
+  }
+  // An account change rejected by our own guard is not a wallet send error.
+  await assert.rejects(sendCheckedMint({isMetaMask:true,request:async req=>req.method==='eth_chainId'?'0x13882':[]},80002,tx),e=>e.code===4100&&!(e instanceof MetaMaskSendUnauthorizedError));
+});
+test('explicit MetaMask connection recovery verifies account/chain both sides of normal permissions and never sends',async()=>{
+  const address='0x'+'aa'.repeat(20);
+  for(const mode of ['normal','declined','account changed','chain changed','unknown permission','not metamask']) {
+    const calls=[];let approved=false;
+    const p={isMetaMask:mode!=='not metamask',request:async req=>{
+      calls.push(req.method);
+      if(req.method==='eth_chainId')return approved&&mode==='chain changed'?'0x89':'0x13882';
+      if(req.method==='eth_accounts')return approved&&mode==='account changed'?['0x'+'bb'.repeat(20)]:[address];
+      assert.deepEqual(req,{method:'wallet_requestPermissions',params:[{eth_accounts:{}}]});
+      if(mode==='declined')throw Object.assign(new Error('user rejected'),{code:4001});
+      approved=true;
+      return mode==='unknown permission'?[]:[{parentCapability:'eth_accounts'}];
+    }};
+    if(mode==='normal')await refreshMetaMaskPermission(p,80002,address);
+    else await assert.rejects(refreshMetaMaskPermission(p,80002,address));
+    assert.ok(!calls.includes('eth_sendTransaction'));
+    assert.equal(calls.filter(m=>m==='wallet_requestPermissions').length,mode==='not metamask'?0:1);
+    if(mode==='normal')assert.deepEqual(calls,['eth_chainId','eth_accounts','wallet_requestPermissions','eth_chainId','eth_accounts']);
+  }
+});
