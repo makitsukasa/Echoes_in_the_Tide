@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
+import { IS_AMOY } from '../../constants/network';
 
 const WalletConnectButton = dynamic(() => import('./WalletConnectButton'), { ssr: false });
 
@@ -13,7 +14,7 @@ export const Navbar = () => {
         <div className="flex justify-between h-16">
           <div className="flex">
             <Link href="/" className="flex items-center">
-              <span className="text-xl font-bold">波打ち際の小瓶</span>
+              <span className="text-xl font-bold">波打ち際の小瓶{!IS_AMOY && process.env.NEXT_PUBLIC_ECHOES_LEGACY_ARCHIVE === '1' ? '（旧版）' : ''}</span>
             </Link>
           </div>
 

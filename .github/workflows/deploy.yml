@@ -34,15 +34,17 @@ jobs:
       run: npm test
       working-directory: ./frontend
 
-    - name: Set environment variables
+    - name: Preserve previously published V4 address
       run: |
-        echo "NEXT_PUBLIC_BASE_PATH=/Echoes_in_the_Tide" >> .env.local
-      working-directory: ./frontend
+        git fetch --no-tags --depth=1 origin refs/heads/gh-pages:refs/remotes/origin/gh-pages
+        if git cat-file -e origin/gh-pages:release-info.json 2>/dev/null; then
+          git show origin/gh-pages:release-info.json > "$RUNNER_TEMP/echoes-previous-release.json"
+          previous="$(node frontend/tools/release-continuity.mjs "$RUNNER_TEMP/echoes-previous-release.json")"
+          echo "ECHOES_PREVIOUS_V4_ADDRESS=$previous" >> "$GITHUB_ENV"
+        fi
 
-    - name: Build
-      run: |
-        node tools/check-production-v4.mjs
-        npm run build
+    - name: Build verified mainnet site and legacy route
+      run: node tools/build-production-pages.mjs
       working-directory: ./frontend
       env:
         NODE_ENV: production
@@ -52,8 +54,9 @@ jobs:
         NEXT_PUBLIC_OCEAN_V4_ADDRESS: ${{ vars.NEXT_PUBLIC_OCEAN_V4_ADDRESS }}
         NEXT_PUBLIC_ECHOES_INLINE_IMAGE_METADATA: ${{ vars.NEXT_PUBLIC_ECHOES_INLINE_IMAGE_METADATA }}
 
-    - name: Add .nojekyll file
-      run: touch ./frontend/out/.nojekyll
+    - name: Reject local fixture and incomplete legacy output
+      run: |
+        node -e "const a=require('./frontend/out/release-info.json'); if(a.fixture!==false||a.chainId!==137||(a.version===4&&(!a.legacy||!require('node:fs').existsSync('./frontend/out/legacy/mybottles.html')))) throw Error('Not a publishable mainnet release')"
 
     - name: Deploy to GitHub Pages
       uses: peaceiris/actions-gh-pages@v4

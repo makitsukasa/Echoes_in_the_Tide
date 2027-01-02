@@ -1,0 +1,38 @@
+{
+  "compiler": "0.8.30+commit.73712a01",
+  "variantCount": 96,
+  "OceanV4": {
+    "creationBytes": 29944,
+    "creationSha256": "00dba7aa66a3ff3d76caeb139aec4a6a67d3d412835899131d3c9f55869f878e",
+    "runtimeBytes": 16662,
+    "normalizedRuntimeSha256": "7a9f60ff41147a1de9e13780ec5f1a748292e0fa9b886677b719008be9b21336",
+    "addressOffsets": [
+      862,
+      1375,
+      1728,
+      1948,
+      2204,
+      2507,
+      2897,
+      3141,
+      3240,
+      3679,
+      4048,
+      4572
+    ]
+  },
+  "BottleV2": {
+    "creationBytes": 12959,
+    "creationSha256": "50ce78ad3dd8520f65bb601b41d57453d1a101359f76ce63ca42ba752f2779ef",
+    "runtimeBytes": 11735,
+    "normalizedRuntimeSha256": "0df206cd9beb1134d62de8b538180cb3bcd15cc03a879ee8b13237a0b7c726ea",
+    "addressOffsets": [
+      1695,
+      1855,
+      2425,
+      2498,
+      2634,
+      3191
+    ]
+  }
+}
