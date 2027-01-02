@@ -177,3 +177,48 @@ re-authorize the test account after network selection, verify account and
 chain, execute the same preflight/send request once and verify the actual
 receipt/tokenURI. Public Amoy remains separate and requires independent
 free test funds. Mainnet deployment and public image posting remain held.
+
+
+## Genuine MetaMask local signed transaction success (2027-01-02 17:45–17:47 JST)
+
+The cloud Chrome socket limitation was avoided by using a supported
+separate Windows test environment, not by defeating the sandbox. A new
+isolated Chrome for Testing 159.0.8154.112 profile loaded the official
+MetaMask 13.61.1 release (vendor SHA256SUMS verified). A freshly generated
+test-only wallet was imported via the ordinary onboarding UI and connected
+to an isolated loopback Anvil chain 31337. No production or user browser
+profile, user wallet, live RPC, Filebase credential or real funds were used.
+
+After normal network addition and verification of the local chain, exact
+V4 deployed bytecode, test account and local test balance, the DApp requested
+`wallet_requestPermissions([{eth_accounts:{}}])` again and the normal
+MetaMask connection confirmation was approved. The actual matching
+account and transaction RPC were verified again. Two separate signed
+image-metadata transactions then succeeded, each with the identical
+preflight and send object (from, to, data, value, gas):
+
+- Exact address representation returned by `eth_accounts`; local public
+  and wallet estimate both 383,000 gas, cap 459,600. The real extension's
+  normal confirmation UI appeared and was approved. Local receipt success,
+  token 0 exact inline UTF-8 JSON tokenURI (including fixture public IPFS
+  image reference), hash
+  `0xdebcc7d49ea86aad38769124c3318126a051e36428a85974c921c272310e25c5`.
+- Same account with the original checksummed address representation (which
+  differed in letter case from `eth_accounts`); estimate both 394,200,
+  cap 473,040; nonce 1 before send. Normal confirmation and actual local
+  receipt succeeded, token 1 exact tokenURI, local hash
+  `0xe6747991d59f411605216cd6f8b4adb27fb1ac459107adaf6206b083e1d1bf82`.
+  The local fixture balance was replenished between tests solely using
+  the verified loopback Anvil test RPC.
+
+Thus the real current MetaMask signing/send path for the same candidate
+image metadata is now verified on a local EVM, and changing checksum case
+is not necessary once the permissions have been re-approved. This was a
+provider-level DApp test, not a new full React browser/ImageUploader
+acceptance or public Amoy trial. Previous actual React-level local EVM
+image form/guest view/second-wallet claim verification remains separate.
+The test was stopped, disposable profile deleted. No user action required.
+The original user's Amoy RPC -32603 is still not reproduced or proven
+fixed; a public Amoy image mint through real MetaMask and a new V4 public
+contract are still unverified. Do not represent these local hashes as
+Polygonscan transactions; mainnet remains on hold.
