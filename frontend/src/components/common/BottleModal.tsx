@@ -72,8 +72,8 @@ export default function BottleModal({ bottle, sampleMessage, generatedPreview = 
             </button>
           </div>
           {showConnect&&!isConnected&&<div className="bg-stone-50 rounded-lg p-3 text-sm text-stone-700"><p>拾うにはウォレットとガス代が必要です。</p><WalletConnectButton /></div>}
-          {bottle?.description&&showClaimButton&&<button type="button" className="text-xs underline text-stone-600 self-start" onClick={()=>{if(saveLetter(bottle.id,bottle.description!,bottle.name))toast.success('この端末の便りに保存しました');else toast.error('便りを保存できませんでした');}}>この端末に便りを残す</button>}
-          {onHide&&<button type="button" onClick={onHide} className="text-xs underline text-stone-600 self-start">この小瓶を隠す</button>}
+          {bottle?.description&&showClaimButton&&<button type="button" className="text-xs underline text-stone-600 self-start" onClick={()=>{if(saveLetter(bottle.id,bottle.description!,bottle.name))toast.success('あとで読み返せるように保存しました');else toast.error('小瓶の内容を保存できませんでした');}}>あとで読み返す</button>}
+          {onHide&&<button type="button" onClick={onHide} className="text-xs underline text-stone-600 self-start">この小瓶をもう見ないようにする</button>}
         </div>
       </div>
     </div>

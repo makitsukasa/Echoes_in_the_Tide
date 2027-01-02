@@ -74,7 +74,7 @@ export default function Home() {
         {(uncertainHash || error || warning) && <div className="absolute top-16 left-3 right-3 bg-white/90 rounded p-3 text-sm text-gray-700" role="status">
           {uncertainHash && !isClaiming ? <>取引結果未確認。再送せず<a className="underline" href={`${ECHOES_EXPLORER}/tx/${uncertainHash}`} target="_blank" rel="noreferrer">取引を確認</a>してください。</>
             : error ? '海の状態を取得できません。読み込み直してください。'
-            : warning ? <>{warning}{warning==='非表示にした小瓶があります'&&<button className="ml-2 underline" onClick={()=>{if(clearHiddenBottles())reload();}}>表示を戻す</button>}</>
+            : warning ? <>{warning}{warning==='非表示にした小瓶があります'&&<button className="ml-2 underline" onClick={()=>{if(clearHiddenBottles())reload();}}>表示しない設定を解除</button>}</>
             : null}
         </div>}
         <div className="absolute bottom-[5%] left-0 right-0 flex justify-center gap-2 sm:gap-12 px-2">
@@ -134,7 +134,7 @@ export default function Home() {
             showClaimButton={true}
             isConnected={isConnected}
             creatorUnknown={selectedBottle.claimable===false}
-            onHide={()=>{if(hideBottle(selectedBottle.id)){setSelectedBottle(null);reload();toast.success('この端末で非表示にしました');}else toast.error('設定を保存できませんでした');}}
+            onHide={()=>{if(hideBottle(selectedBottle.id)){setSelectedBottle(null);reload();toast.success('この小瓶はこの端末では表示されません');}else toast.error('設定を保存できませんでした');}}
             onClaim={handleClaim}
             claimDisabled={isWrongChain || isClaiming || !!uncertainHash}
             isClaiming={isClaiming}

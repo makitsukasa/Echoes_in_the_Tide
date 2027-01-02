@@ -62,9 +62,9 @@ export default function MyBottles() {
         </div>}
         </>}
         {address&&OCEAN_CONTRACT_VERSION===1&&<section className="mt-10 max-w-2xl mx-auto"><h2 className="text-xl font-semibold">流した小瓶</h2><p className="text-xs text-stone-600 mb-3">確認できた記録だけを表示しています。</p>{sentProblem&&<p>記録を読み込めませんでした。</p>}{!sent.length&&!sentProblem&&<p>確認できた小瓶はありません。</p>}{sent.map(x=><article key={x.id} className="bg-stone-50 border border-stone-200 rounded-lg p-4 mb-3"><p className="text-xs text-stone-500 mb-2">{x.status}</p><p className="whitespace-pre-wrap break-words">{x.description||'内容を確認できませんでした'}</p></article>)}</section>}
-        <section className="mt-10 max-w-2xl mx-auto"><h2 className="text-xl font-semibold">この端末の便り</h2><p className="text-sm text-stone-600 mb-4">拾った小瓶とは別の、端末内の控えです。</p>
-          {!letters.length&&<p className="text-stone-600 text-sm">まだ便りはありません。</p>}
-          {letters.map(letter=><article key={letter.id} className="bg-stone-50 border border-stone-200 rounded-lg p-4 mb-3"><p className="whitespace-pre-wrap break-words">{letter.description}</p><button type="button" className="mt-2 text-xs underline text-stone-600" onClick={()=>{if(removeLetter(letter.id))setLetters(readLetters());}}>控えを消す</button></article>)}
+        <section className="mt-10 max-w-2xl mx-auto"><h2 className="text-xl font-semibold">あとで読み返す小瓶</h2><p className="text-sm text-stone-600 mb-4">拾った小瓶とは別に、この端末だけに保存しています。</p>
+          {!letters.length&&<p className="text-stone-600 text-sm">保存した小瓶はありません。</p>}
+          {letters.map(letter=><article key={letter.id} className="bg-stone-50 border border-stone-200 rounded-lg p-4 mb-3"><p className="whitespace-pre-wrap break-words">{letter.description}</p><button type="button" className="mt-2 text-xs underline text-stone-600" onClick={()=>{if(removeLetter(letter.id))setLetters(readLetters());}}>保存を取り消す</button></article>)}
         </section>
         {selectedBottle && (
           <BottleModal

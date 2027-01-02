@@ -16,7 +16,7 @@ export default function Setting() {
           <h1 className="text-3xl font-bold mb-8 text-center">設定</h1>
           <div className="mb-5 flex justify-center"><WalletConnectButton /></div>
           <SettingForm />
-          <button type="button" className="mt-4 text-sm underline" onClick={()=>{if(clearHiddenBottles())toast.success('この端末で隠した小瓶を戻しました');}}>隠した小瓶を戻す</button>
+          <button type="button" className="mt-4 text-sm underline" onClick={()=>{if(clearHiddenBottles())toast.success('表示しない設定を解除しました');}}>表示しない設定を解除</button>
           <AppInfo />
           <WalletRpcDiagnostic />
         </div>
