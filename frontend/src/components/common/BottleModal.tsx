@@ -11,6 +11,9 @@ interface BottleModalProps {
   bottle?: Bottle;
   sampleMessage?: string;
   generatedPreview?: boolean;
+  localCreative?: boolean;
+  localAlreadyPicked?: boolean;
+  onClaimLocal?: ()=>void;
   onClaimGenerated?: () => void;
   onClose: () => void;
   showClaimButton?: boolean;
@@ -23,11 +26,11 @@ interface BottleModalProps {
   creatorUnknown?: boolean;
 }
 
-export default function BottleModal({ bottle, sampleMessage, generatedPreview = false, onClaimGenerated, onClose, showClaimButton = false, isConnected = false, onClaim, claimDisabled = false, isClaiming = false, isWrongChain = false, onHide, creatorUnknown=false }: BottleModalProps) {
+export default function BottleModal({ bottle, sampleMessage, generatedPreview = false, localCreative = false, localAlreadyPicked = false, onClaimLocal, onClaimGenerated, onClose, showClaimButton = false, isConnected = false, onClaim, claimDisabled = false, isClaiming = false, isWrongChain = false, onHide, creatorUnknown=false }: BottleModalProps) {
   const [showImage,setShowImage]=useState(false);
   const [showConnect,setShowConnect]=useState(false);
   const basePath = process.env.NEXT_PUBLIC_BASE_PATH || "";
-  const title = generatedPreview || bottle?.generated ? "海が紡いだ小瓶" : sampleMessage ? "見本の小瓶" : "小瓶の中身";
+  const title = localCreative ? "創作の小瓶" : generatedPreview || bottle?.generated ? "海が紡いだ小瓶" : sampleMessage ? "見本の小瓶" : "小瓶の中身";
   const handleModalClick = (e: MouseEvent) => {
     if (!isClaiming && e.target === e.currentTarget) {
       onClose();
@@ -41,7 +44,7 @@ export default function BottleModal({ bottle, sampleMessage, generatedPreview = 
     >
       <div role="dialog" aria-modal="true" aria-label={title} className="bg-white rounded-lg p-6 max-w-md w-full shadow-xl max-h-[90vh] overflow-auto">
         <h2 className="text-xl font-bold mb-4">{title}</h2>
-        {generatedPreview || bottle?.generated ? <p className="text-sm text-gray-600 mb-3">創作の言葉</p> : sampleMessage && <p className="text-sm text-gray-600 mb-3">見本・実際の海の小瓶ではありません</p>}
+        {localCreative ? <p className="text-sm text-gray-600 mb-3">創作の小瓶です。拾うとこの端末だけに残り、NFTにはなりません。</p> : generatedPreview || bottle?.generated ? <p className="text-sm text-gray-600 mb-3">創作の言葉</p> : sampleMessage && <p className="text-sm text-gray-600 mb-3">見本・実際の海の小瓶ではありません</p>}
         <p className="text-gray-700 mb-4 whitespace-pre-wrap break-words">{sampleMessage || bottle?.description || "メッセージの内容を取得できませんでした。"}</p>
         {bottle?.image ? (showImage ? <BottleImage key={bottle.image}
             src={bottle.image}
@@ -54,6 +57,8 @@ export default function BottleModal({ bottle, sampleMessage, generatedPreview = 
             {!sampleMessage && bottle?.timestamp && (
               <p className="text-sm text-gray-500">{bottle.timestamp}</p>
             )}
+            {localCreative && onClaimLocal && <button type="button" onClick={onClaimLocal} className="px-4 py-2 bg-green-600 text-white rounded-md hover:bg-green-700">拾う</button>}
+            {localCreative && localAlreadyPicked && <span className="text-sm text-stone-600">拾得済み</span>}
             {((!sampleMessage && bottle && showClaimButton) || (generatedPreview && onClaimGenerated)) && (
               <button
                 onClick={() => { if (!isConnected) {setShowConnect(true);return;} if (generatedPreview) onClaimGenerated?.(); else if (bottle) onClaim?.(bottle); }}

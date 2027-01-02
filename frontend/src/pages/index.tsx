@@ -1,6 +1,7 @@
 import { useState, useRef } from 'react';
 import { OCEAN_CONTRACT_VERSION } from '../constants/contracts';
 import { SAMPLE_MESSAGES } from '../constants/sampleMessages';
+import { pickCreative,unpickedCreativeSeeds,readCreativePickups } from '../utils/localCreativeBottles';
 import { hideBottle,clearHiddenBottles } from '../utils/hiddenBottles';
 import { readGeneratedMessage, readGeneratedVariantCount } from '../utils/chainBottles';
 import { uniformBelow } from '../utils/indexlessBottles';
@@ -27,7 +28,7 @@ export default function Home() {
     reload,
   } = useDriftingBottles();
 
-  const [sample, setSample] = useState<{ seed: number; message: string; viewer: string | null } | null>(null);
+  const [sample, setSample] = useState<{ seed: number; message: string; viewer: string | null; alreadyPicked?: boolean } | null>(null);
   const [sampleLoading, setSampleLoading] = useState(false);
   const lastSeed = useRef(-1);
   const sampleRequest = useRef(0);
@@ -39,13 +40,24 @@ export default function Home() {
     const request = ++sampleRequest.current;
     setSampleLoading(true);
     try {
-      // Draw again without repeating the preceding choice.
-      const variants = generatedEnabled ? await readGeneratedVariantCount() : SAMPLE_MESSAGES.length;
+      // V1 creative bottles are a local, fictional experience only.
+      // Prefer an unread/unsaved creative seed without minting any token.
+      if(!generatedEnabled){
+        let seeds=unpickedCreativeSeeds();
+        if(!seeds.length)seeds=SAMPLE_MESSAGES.map((_,i)=>i);
+        if(seeds.length>1)seeds=seeds.filter(i=>i!==lastSeed.current);
+        const seed=seeds[Number(uniformBelow(BigInt(seeds.length)))];
+        lastSeed.current=seed;
+        if(request===sampleRequest.current)setSample({seed,message:SAMPLE_MESSAGES[seed],viewer,alreadyPicked:readCreativePickups().some(x=>x.seed===seed)});
+        return;
+      }
+      // Existing V3+ generated NFT behavior remains separate.
+      const variants = await readGeneratedVariantCount();
       if (lastSeed.current >= variants) lastSeed.current = -1;
       let seed = Number(uniformBelow(BigInt(lastSeed.current < 0 ? variants : variants - 1)));
       if (lastSeed.current >= 0 && seed >= lastSeed.current) ++seed;
       lastSeed.current = seed;
-      const message = generatedEnabled ? await readGeneratedMessage(seed) : SAMPLE_MESSAGES[seed];
+      const message = await readGeneratedMessage(seed);
       if (request === sampleRequest.current) setSample({ seed, message, viewer });
     } catch {
       if (request === sampleRequest.current) toast.error('生成された小瓶を読み込めませんでした');
@@ -85,7 +97,7 @@ export default function Home() {
           ) : bottles.length === 0 ? (
             <div className="flex flex-col items-center gap-3">
               <p className={warning ? "text-white drop-shadow" : "sr-only"}>{warning ? "表示できる小瓶を確認できませんでした" : "今は流れ着いている小瓶がありません"}</p>
-              {canShowSample && <button type="button" onClick={openSample} disabled={sampleLoading} aria-busy={sampleLoading} aria-label={generatedEnabled ? "生成された小瓶を読む" : "見本の小瓶を読む"} className="cursor-pointer motion-reduce:transition-none transition-transform hover:scale-110 disabled:opacity-50"><img src={`${basePath}/bottle.webp`} alt="" className="w-24 h-24 sm:w-32 sm:h-32 object-contain drop-shadow-lg -rotate-12" /></button>}
+              {canShowSample && <button type="button" onClick={openSample} disabled={sampleLoading} aria-busy={sampleLoading} aria-label={generatedEnabled ? "生成された小瓶を読む" : "創作の小瓶を読む"} className="cursor-pointer motion-reduce:transition-none transition-transform hover:scale-110 disabled:opacity-50"><img src={`${basePath}/bottle.webp`} alt="" className="w-24 h-24 sm:w-32 sm:h-32 object-contain drop-shadow-lg -rotate-12" /></button>}
             </div>
           ) : (
             bottles.map((bottle, index) => (
@@ -111,6 +123,9 @@ export default function Home() {
           <BottleModal
             sampleMessage={sample.message}
             generatedPreview={generatedEnabled}
+            localCreative={!generatedEnabled}
+            localAlreadyPicked={sample.alreadyPicked}
+            onClaimLocal={!generatedEnabled&&!sample.alreadyPicked ? ()=>{if(pickCreative(sample.seed)){toast.success('創作の小瓶を拾いました');closeSample();}else toast.error('この端末に保存できませんでした');} : undefined}
             onClaimGenerated={generatedEnabled ? async () => { await handleGeneratedClaim(sample.seed); closeSample(); } : undefined}
             onClose={closeSample}
             isConnected={isConnected}

@@ -4,6 +4,7 @@ import { useAccount } from 'wagmi';
 import { readLegacySentBottles } from '../utils/chainBottles';
 import { fetchBottleMetadata } from '../utils/subgraph';
 import { readLetters,removeLetter } from '../utils/localLetters';
+import { readCreativePickups,releaseCreative } from '../utils/localCreativeBottles';
 import Navbar from '../components/common/Navbar';
 import BottleModal from '../components/common/BottleModal';
 import { useMyBottles } from '../hooks/useMyBottles';
@@ -25,6 +26,8 @@ export default function MyBottles() {
   useEffect(()=>{let cancelled=false;if(address&&OCEAN_CONTRACT_VERSION===1){
     void readLegacySentBottles(address).then(rows=>Promise.all(rows.map(async r=>({...r,description:(await fetchBottleMetadata(r.tokenURI)).description})))).then(rows=>{if(!cancelled)setSentState({viewer:address,rows,problem:false})}).catch(()=>{if(!cancelled)setSentState({viewer:address,rows:[],problem:true})});
   }return()=>{cancelled=true}},[address]);
+  const [creative,setCreative]=useState<ReturnType<typeof readCreativePickups>>([]);
+  useEffect(()=>{let cancelled=false;const update=()=>{if(!cancelled)setCreative(readCreativePickups())};queueMicrotask(update);window.addEventListener('storage',update);return()=>{cancelled=true;window.removeEventListener('storage',update)}},[]);
   const [letters,setLetters]=useState<ReturnType<typeof readLetters>>([]);
   useEffect(()=>{let cancelled=false;queueMicrotask(()=>{if(!cancelled)setLetters(readLetters())});return()=>{cancelled=true}},[]);
   const base = process.env.NEXT_PUBLIC_BASE_PATH || '';
@@ -62,6 +65,9 @@ export default function MyBottles() {
         </div>}
         </>}
         {address&&OCEAN_CONTRACT_VERSION===1&&<section className="mt-10 max-w-2xl mx-auto"><h2 className="text-xl font-semibold">流した小瓶</h2><p className="text-xs text-stone-600 mb-3">確認できた記録だけを表示しています。</p>{sentProblem&&<p>記録を読み込めませんでした。</p>}{!sent.length&&!sentProblem&&<p>確認できた小瓶はありません。</p>}{sent.map(x=><article key={x.id} className="bg-stone-50 border border-stone-200 rounded-lg p-4 mb-3"><p className="text-xs text-stone-500 mb-2">{x.status}</p><p className="whitespace-pre-wrap break-words">{x.description||'内容を確認できませんでした'}</p></article>)}</section>}
+        {OCEAN_CONTRACT_VERSION<3&&creative.length>0&&<section className="mt-10 max-w-2xl mx-auto" aria-label="創作の小瓶"><h2 className="text-xl font-semibold">創作の小瓶</h2><p className="text-sm text-stone-600 mb-4">この端末だけに保存した創作です。NFTとは別です。</p>
+          {creative.map(x=><article key={x.seed} className="bg-stone-50 border border-stone-200 rounded-lg p-4 mb-3"><p className="whitespace-pre-wrap break-words">{x.description}</p><button type="button" className="mt-2 text-xs underline text-stone-600" onClick={()=>{if(releaseCreative(x.seed))setCreative(readCreativePickups())}}>削除</button></article>)}
+        </section>}
         <section className="mt-10 max-w-2xl mx-auto"><h2 className="text-xl font-semibold">あとで読み返す小瓶</h2><p className="text-sm text-stone-600 mb-4">拾った小瓶とは別に、この端末だけに保存しています。</p>
           {!letters.length&&<p className="text-stone-600 text-sm">保存した小瓶はありません。</p>}
           {letters.map(letter=><article key={letter.id} className="bg-stone-50 border border-stone-200 rounded-lg p-4 mb-3"><p className="whitespace-pre-wrap break-words">{letter.description}</p><button type="button" className="mt-2 text-xs underline text-stone-600" onClick={()=>{if(removeLetter(letter.id))setLetters(readLetters());}}>保存を取り消す</button></article>)}
