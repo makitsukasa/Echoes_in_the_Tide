@@ -1,12 +1,12 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { useAccount, usePublicClient, useWriteContract } from 'wagmi';
-import { ECHOES_CHAIN, ECHOES_CHAIN_LABEL, USE_INLINE_IMAGE_METADATA } from '../constants/network';
+import { ECHOES_CHAIN, ECHOES_CHAIN_LABEL, USE_INLINE_IMAGE_METADATA, IS_AMOY } from '../constants/network';
 import { toast } from 'sonner';
 import { OCEAN_ABI, OCEAN_CONTRACT_ADDRESS, OCEAN_CONTRACT_VERSION } from '../constants/contracts';
 import { assertIndexlessContract } from '../utils/indexlessBottles';
 import { wagmiConfig } from '../utils/wagmi';
 import type { Hash } from 'viem';
-import { asRpcProvider, checkWalletCall, mintRequest, sendCheckedMint, MetaMaskSendUnauthorizedError, refreshMetaMaskPermission } from '../utils/walletRpcCheck';
+import { asRpcProvider, checkWalletCall, mintRequest, claimRequest, withAmoyMetaMaskFees, sendCheckedMint, MetaMaskSendUnauthorizedError, refreshMetaMaskPermission } from '../utils/walletRpcCheck';
 import { transactionDiagnosis, type TransactionStage } from '../utils/transactionDiagnostics';
 
 // A transaction hash is public chain data, not a credential. Keep an unresolved
@@ -131,16 +131,17 @@ export function useOceanTransaction() {
       // Only the wallet can approve the transaction.
       let gas: bigint | undefined;
       let checkedRequest: ReturnType<typeof mintRequest> | undefined;
-      if (action.type === 'mint') {
+      if (action.type === 'mint' || action.type === 'claim') {
         stage = 'estimate';
-        const estimate = await client.estimateContractGas({ ...args, functionName: 'mintAndAssign', args: [action.uri] });
+        const estimate = action.type === 'mint' ? await client.estimateContractGas({ ...args, functionName: 'mintAndAssign', args: [action.uri] }) : await client.estimateContractGas({...args,functionName:'claim',args:[BigInt(action.id)]});
         gas = estimate + estimate / BigInt(5);
         stage = 'wallet-check';
         // Verify the identical calldata, from/to and gas through the wallet's
         // own RPC, which may be different from the public client.
         try {
           mintProvider=asRpcProvider(await connection.connector.getProvider());
-          checkedRequest=mintRequest(address,args.address,action.uri,gas);
+          checkedRequest=action.type==='mint'?mintRequest(address,args.address,action.uri,gas):claimRequest(address,args.address,BigInt(action.id),gas);
+          if(IS_AMOY&&mintProvider.isMetaMask===true){stage='estimate';checkedRequest=await withAmoyMetaMaskFees(mintProvider,checkedRequest);stage='wallet-check';}
           await checkWalletCall(mintProvider,ECHOES_CHAIN.id,checkedRequest);
           if (USE_INLINE_IMAGE_METADATA) {
             stage = 'wallet-estimate';
@@ -154,11 +155,10 @@ export function useOceanTransaction() {
         }
       }
       stage = 'wallet';
-      hash = action.type === 'mint'
-        ? USE_INLINE_IMAGE_METADATA && mintProvider && checkedRequest
-          ? await sendCheckedMint(mintProvider,ECHOES_CHAIN.id,checkedRequest)
-          : await writeContractAsync({ ...args, functionName: 'mintAndAssign', args: [action.uri], gas })
-        : action.type === 'claim' ? await writeContractAsync({ ...args, functionName: 'claim', args: [BigInt(action.id)] })
+      hash = (action.type==='mint'||action.type==='claim')&&USE_INLINE_IMAGE_METADATA&&mintProvider&&checkedRequest
+        ? await sendCheckedMint(mintProvider,ECHOES_CHAIN.id,checkedRequest)
+        : action.type === 'mint' ? await writeContractAsync({ ...args, functionName: 'mintAndAssign', args: [action.uri], gas })
+        : action.type === 'claim' ? await writeContractAsync({ ...args, functionName: 'claim', args: [BigInt(action.id)],gas })
         : await writeContractAsync({ ...args, functionName: 'claimGenerated', args: [BigInt(action.seed)] });
       writePending(address, hash);
       stage = 'receipt';

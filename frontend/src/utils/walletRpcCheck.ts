@@ -1,4 +1,4 @@
-import { encodeFunctionData, toHex, type Address, type Hex } from 'viem';
+import { encodeFunctionData, toHex, sha256, parseAbi, type Address, type Hex, type PublicClient } from 'viem';
 import { OCEAN_ABI } from '../constants/contracts';
 
 export type RpcProvider = { isMetaMask?: boolean; request(args: { method: string; params?: unknown[] }): Promise<unknown> };
@@ -21,8 +21,48 @@ export function mintRequest(from: Address, to: Address, uri: string, gas: bigint
   return {from,to,data:encodeFunctionData({abi:OCEAN_ABI,functionName:'mintAndAssign',args:[uri]}),gas:toHex(gas),value:'0x0' as Hex};
 }
 
+export function claimRequest(from: Address,to: Address,id: bigint,gas: bigint) {
+  return {from,to,data:encodeFunctionData({abi:OCEAN_ABI,functionName:'claim',args:[id]}),gas:toHex(gas),value:'0x0' as Hex};
+}
+type CheckedRequest = ReturnType<typeof mintRequest> & {maxFeePerGas?:Hex;maxPriorityFeePerGas?:Hex};
+
+function hexInteger(value:unknown):bigint {
+  if(typeof value!=='string'||!/^0x[0-9a-f]+$/i.test(value))throw Error('malformed wallet gas response');
+  return BigInt(value);
+}
+
+/** The Amoy MetaMask image trial succeeded with explicit EIP-1559 fees and adequate
+ * balance. Use the connected wallet's own read-only fee inputs. Never sign here. */
+export async function withAmoyMetaMaskFees(provider:RpcProvider,tx:CheckedRequest):Promise<CheckedRequest>{
+  if(provider.isMetaMask!==true)return tx;
+  const from=await assertWalletAccount(provider,80002,tx.from);
+  const [block,tip,balance]=await Promise.all([
+    provider.request({method:'eth_getBlockByNumber',params:['latest',false]}),
+    provider.request({method:'eth_maxPriorityFeePerGas'}),
+    provider.request({method:'eth_getBalance',params:[tx.from,'latest']}),
+  ]);
+  const base=hexInteger((block as {baseFeePerGas?:unknown}|null)?.baseFeePerGas);
+  const priority=hexInteger(tip);
+  const cap=base*BigInt(2)+priority;
+  const maximum=hexInteger(tx.gas)*cap;
+  if(maximum>hexInteger(balance))throw Error('insufficient funds for maximum gas cost');
+  return {...tx,from,maxFeePerGas:toHex(cap),maxPriorityFeePerGas:toHex(priority)};
+}
+
+/** Existing V1 has no version() or indexless API: check the exact known pair
+ * from the public chain instead of applying a V2-only diagnostic. */
+export async function assertLegacyContract(client:PublicClient,ocean:Address,chainId:number){
+  if(await client.getChainId()!==chainId)throw Error('wallet chain mismatch');
+  const expected = chainId===80002?'0x25eb137c5234be6d67a4321508adeb0ed8dc6c04':chainId===137?'0x2704f5e809f29664d071432474e864fa270bc484':null;
+  if(!expected)throw Error('unsupported chain');
+  const bottle=await client.readContract({address:ocean,abi:parseAbi(['function bottle() view returns (address)']),functionName:'bottle'});
+  if(bottle.toLowerCase()!==expected)throw Error('wrong bottle contract');
+  const [oc,bc]=await Promise.all([client.getBytecode({address:ocean}),client.getBytecode({address:bottle})]);
+  if(!oc||!bc||sha256(oc)!=='0xeef28ef8c824e6e1cc1c981c0804df07676ccc57fcc3d10a4eb64e81a7528243'||sha256(bc)!=='0x254e36cd9cb017dd823ee69eafc56dd3bf8399bf584f0eaf51dace2767bd7d49')throw Error('wrong V1 contract bytecode');
+}
+
 /** This function only calls read-only methods. Never signs or sends a transaction. */
-export async function checkWalletCall(provider: RpcProvider, expectedChain: number, transaction: ReturnType<typeof mintRequest>) {
+export async function checkWalletCall(provider: RpcProvider, expectedChain: number, transaction: CheckedRequest) {
   const id = await provider.request({method:'eth_chainId'});
   if (typeof id !== 'string' || !/^0x[0-9a-f]+$/i.test(id) || BigInt(id) !== BigInt(expectedChain)) {
     throw Object.assign(new Error('wallet chain mismatch'),{code:4901});
@@ -34,7 +74,7 @@ export async function checkWalletCall(provider: RpcProvider, expectedChain: numb
 
 /** Submit exactly the request that was preflighted. The wallet prompts for approval.
  * No automatic retries or fallback submission. Caller handles the receipt. */
-export async function sendCheckedMint(provider: RpcProvider, expectedChain: number, request: ReturnType<typeof mintRequest>): Promise<Hex> {
+export async function sendCheckedMint(provider: RpcProvider, expectedChain: number, request: CheckedRequest): Promise<Hex> {
   await assertWalletAccount(provider, expectedChain, request.from);
   let hash: unknown;
   try {
@@ -52,6 +92,7 @@ async function assertWalletAccount(provider: RpcProvider, expectedChain: number,
   if (typeof id !== 'string' || !/^0x[0-9a-f]+$/i.test(id) || BigInt(id) !== BigInt(expectedChain)) throw Object.assign(new Error('wallet chain mismatch'),{code:4901});
   const accounts = await provider.request({method:'eth_accounts'});
   if (!Array.isArray(accounts) || typeof accounts[0] !== 'string' || accounts[0].toLowerCase() !== address.toLowerCase()) throw Object.assign(new Error('wallet account changed'),{code:4100});
+  return accounts[0] as Address;
 }
 
 /** Explicitly initiated from the recovery button. Does NOT sign or send.

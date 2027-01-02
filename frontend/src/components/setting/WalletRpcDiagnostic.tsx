@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { useAccount, usePublicClient } from 'wagmi';
 import { ECHOES_CHAIN, IS_AMOY } from '../../constants/network';
-import { OCEAN_ABI, OCEAN_CONTRACT_ADDRESS } from '../../constants/contracts';
+import { OCEAN_ABI, OCEAN_CONTRACT_ADDRESS, OCEAN_CONTRACT_VERSION } from '../../constants/contracts';
 import { wagmiConfig } from '../../utils/wagmi';
-import { mintRequest, asRpcProvider, checkWalletCall } from '../../utils/walletRpcCheck';
+import { mintRequest, asRpcProvider, checkWalletCall, assertLegacyContract } from '../../utils/walletRpcCheck';
 import { assertIndexlessContract } from '../../utils/indexlessBottles';
 import { transactionDiagnosis, type TransactionStage } from '../../utils/transactionDiagnostics';
 
@@ -22,7 +22,8 @@ export default function WalletRpcDiagnostic() {
       const connection=state.current && state.connections.get(state.current);
       if(!connection)throw Error('wallet disconnected');
       const ocean=OCEAN_CONTRACT_ADDRESS as `0x${string}`;
-      await assertIndexlessContract(publicClient,ocean);
+      if(OCEAN_CONTRACT_VERSION===1) await assertLegacyContract(publicClient,ocean,ECHOES_CHAIN.id);
+      else await assertIndexlessContract(publicClient,ocean);
       // Public test metadata, not the user’s upload. No wallet signing/sending.
       const uri='ipfs://QmU8AhYHZycADB8Qr7S8CpyougGvVLm31EQi3KgsK2j5j5';
       stage='estimate';

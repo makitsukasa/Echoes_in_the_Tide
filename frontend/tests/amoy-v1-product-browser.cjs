@@ -41,11 +41,17 @@ function rpc(x){reads++;let r;switch(x.method){case 'eth_chainId':r='0x13882';br
   }
   assert.ok(seen.some(x=>x.desc==='既存契約の画像投稿試験'&&x.size[0]===128&&x.size[1]===80));assert.ok(seen.some(x=>x.size[0]===1&&x.size[1]===1));assert.equal(bad,0);assert.deepEqual(errors,[]);assert.ok(reads>0&&publicGatewayRequests>0);
   console.log('PASS Amoy V1 guest: old/new images only on demand, explicit pickup connection, no mainnet or JS errors');
-  await items.first().click();let m=page.getByRole('dialog');const saved=await m.locator('p.whitespace-pre-wrap').textContent();await m.getByRole('button',{name:'この端末に便りを残す'}).click();await m.getByRole('button',{name:'この小瓶を隠す'}).click();await items.first().waitFor({timeout:20000});await page.waitForFunction(()=>document.querySelectorAll('button[aria-label="小瓶の中身を見る"]').length===1);
-  await page.goto(site+'/mybottles');await page.getByText(saved,{exact:true}).waitFor();await page.getByRole('button',{name:'控えを消す'}).click();await page.getByText('まだ便りはありません。',{exact:true}).waitFor();
-  await page.goto(site+'/setting');await page.getByRole('button',{name:'隠した小瓶を戻す'}).click();await page.goto(site+'/');await items.nth(1).waitFor({timeout:20000});
+  await items.first().click();let m=page.getByRole('dialog');const saved=await m.locator('p.whitespace-pre-wrap').textContent();await m.getByRole('button',{name:'あとで読み返す'}).click();await m.getByRole('button',{name:'この小瓶をもう見ないようにする'}).click();await items.first().waitFor({timeout:20000});await page.waitForFunction(()=>document.querySelectorAll('button[aria-label="小瓶の中身を見る"]').length===1);
+  await page.goto(site+'/mybottles');await page.getByRole('heading',{name:'拾った小瓶',exact:true}).waitFor();await page.getByRole('heading',{name:'あとで読み返す小瓶'}).waitFor();await page.getByText('拾った小瓶とは別に、この端末だけに保存しています。',{exact:true}).waitFor();await page.getByText(saved,{exact:true}).waitFor();await page.getByRole('button',{name:'保存を取り消す'}).click();await page.getByText('保存した小瓶はありません。',{exact:true}).waitFor();
+  await page.goto(site+'/setting');await page.getByRole('button',{name:'表示しない設定を解除'}).click();await page.goto(site+'/');await items.nth(1).waitFor({timeout:20000});
   for(const size of [{width:390,height:844},{width:1440,height:900},{width:844,height:390}]){
-   await page.setViewportSize(size);const main=await page.locator('main').boundingBox();for(const item of await items.all()){const rect=await item.boundingBox();assert.ok(rect.x>=main.x&&rect.x+rect.width<=main.x+main.width+1);assert.ok(rect.y+rect.height<=main.y+main.height+1);}assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);await page.screenshot({path:'shore-'+size.width+'x'+size.height+'.png'});
+   await page.setViewportSize(size);
+   const mobile=size.width<768;
+   if(mobile)await page.getByRole('button',{name:'メニューを開く'}).click();
+   for(const name of ['海を眺める','小瓶を流す','拾った小瓶','設定'])assert.equal(await page.getByRole('link',{name,exact:true}).isVisible(),true);
+   assert.equal(await page.getByRole('link',{name:'便り',exact:true}).count(),0);
+   if(mobile)await page.getByRole('button',{name:'メニューを開く'}).click();
+   const main=await page.locator('main').boundingBox();for(const item of await items.all()){const rect=await item.boundingBox();assert.ok(rect.x>=main.x&&rect.x+rect.width<=main.x+main.width+1);assert.ok(rect.y+rect.height<=main.y+main.height+1);}assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);await page.screenshot({path:'shore-'+size.width+'x'+size.height+'.png'});
   }
   console.log('PASS local letter save/delete, hide/restore, 390/1440/landscape layout');
   const guest=await browser.newPage({viewport:{width:390,height:844}});let granted=false,requested=0;const who='0x000000000000000000000000000000000000abcd';

@@ -89,3 +89,18 @@ test('explicit MetaMask connection recovery verifies account/chain both sides of
     if(mode==='normal')assert.deepEqual(calls,['eth_chainId','eth_accounts','wallet_requestPermissions','eth_chainId','eth_accounts']);
   }
 });
+
+const {claimRequest,withAmoyMetaMaskFees,assertLegacyContract}=require('../.test-build/utils/walletRpcCheck.js');
+test('Amoy MetaMask EIP1559 request uses provider account spelling, explicit fee cap, balance guard, no sends',async()=>{
+ const from='0x00000000000000000000000000000000000000A1',to='0x00000000000000000000000000000000000000b1',tx=claimRequest(from,to,41n,100000n);
+ const calls=[];let balance=20000000000000000n;
+ const provider={isMetaMask:true,request:async r=>{calls.push(r.method);switch(r.method){case 'eth_chainId':return '0x13882';case 'eth_accounts':return [from.toLowerCase()];case 'eth_getBlockByNumber':return {baseFeePerGas:'0x6fc23ac00'};case 'eth_maxPriorityFeePerGas':return '0x1349647926';case 'eth_getBalance':return '0x'+balance.toString(16);default:throw Error('unexpected method')}}};
+ const checked=await withAmoyMetaMaskFees(provider,tx);
+ assert.equal(checked.from,from.toLowerCase());assert.equal(BigInt(checked.maxFeePerGas),142835700006n);assert.equal(BigInt(checked.maxPriorityFeePerGas),82835700006n);assert.equal(checked.data,tx.data);assert.equal(checked.gas,tx.gas);
+ assert.ok(!calls.includes('eth_sendTransaction'));balance=1n;await assert.rejects(withAmoyMetaMaskFees(provider,tx),/insufficient funds/);
+ assert.equal(await withAmoyMetaMaskFees({isMetaMask:false,request:()=>{throw Error('unexpected')}},tx),tx);
+});
+test('legacy connection diagnosis rejects wrong pair before getBytecode; never calls nonexistent version',async()=>{
+ const client={getChainId:async()=>80002,readContract:async r=>{assert.equal(r.functionName,'bottle');return '0x0000000000000000000000000000000000000001';},getBytecode:async()=>{throw Error('should not be called')}};
+ await assert.rejects(assertLegacyContract(client,'0x0000000000000000000000000000000000000002',80002),/wrong bottle contract/);
+});

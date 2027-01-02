@@ -1,0 +1,11 @@
+# Existing V1 wallet / UI correction (2027-01-02)
+The V1 connection diagnostic previously called the V2-only version() and therefore reverted with empty data on the valid V1. It now checks the exact known Ocean/Bottle pair and SHA-256 of their deployed runtime; the actual public Amoy read-only check passed.
+
+The old pickup path did not use the mint preflight, gas margin, or same-request wallet transport. Pickup now uses the same public estimate, wallet preflight and one-send method on Amoy. Existing account, chain and pending-hash locks remain. Amoy MetaMask requests receive explicit EIP1559 fee caps from its own read-only RPC, exact authorized account spelling and a balance guard. Explicit fee inputs and sufficient balance are a tested successful configuration, not proof of which old condition caused RPC -32603. No automatic retry.
+
+Real independent Chrome MetaMask (official extension 13.61.1) on actual Amoy V1:
+- Mint image: ordinary permission reapproval, exact public/wallet estimate 329248, gas cap 395097, base 30 Gwei, tip 82.835700006 Gwei, fee cap 142.835700006 Gwei, max cost 0.056433956565270582 test POL and balance 0.13. One real confirmation, receipt success, token 41 exact image URI, transaction 0x311b08a3b749ec7da20c9ac96e1ff874b79bf771064e3f77d5f70b13aba85a2a, nonce 1/1 afterward.
+- Another independent MetaMask account picked ONLY that test-created token 41: exact public/wallet estimate 90169, gas cap 108202, fee cap 142.835700006 Gwei, max cost 0.015455108412049212 test POL and balance 0.05. Real confirmation, receipt and BottleClaimed, owner and exact original image URI all matched, transaction 0xb19713535373a5ab128eba78ad43d36190fe77fa44a6c21630f8396b9387c301.
+- Both used publicnode RPC, chain 80002, existing V1. The independently generated wallets were isolated from any user's profile. No mainnet gas, user wallet, live Filebase credentials, or contract deployment. This tests genuine wallet transaction submission, separate from packaged app browser and existing upload tests.
+
+UI restores original navigation labels, replaces added jargon, preserves guest reading, and uses the requested natural hiding wording. Existing paid/mainnet release remains held. No new contract or automatic on-chain refill. The preview package is Amoy only.
