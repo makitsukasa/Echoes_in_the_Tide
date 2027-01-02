@@ -1,12 +1,12 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { useAccount, usePublicClient, useWriteContract } from 'wagmi';
-import { ECHOES_CHAIN, ECHOES_CHAIN_LABEL, USE_INLINE_IMAGE_METADATA, IS_AMOY } from '../constants/network';
+import { ECHOES_CHAIN, ECHOES_CHAIN_LABEL, USE_INLINE_IMAGE_METADATA } from '../constants/network';
 import { toast } from 'sonner';
 import { OCEAN_ABI, OCEAN_CONTRACT_ADDRESS, OCEAN_CONTRACT_VERSION } from '../constants/contracts';
 import { assertIndexlessContract } from '../utils/indexlessBottles';
 import { wagmiConfig } from '../utils/wagmi';
 import type { Hash } from 'viem';
-import { asRpcProvider, checkWalletCall, mintRequest, claimRequest, withAmoyMetaMaskFees, sendCheckedMint, MetaMaskSendUnauthorizedError, refreshMetaMaskPermission } from '../utils/walletRpcCheck';
+import { asRpcProvider, checkWalletCall, mintRequest, claimRequest, withMetaMaskFees, sendCheckedMint, MetaMaskSendUnauthorizedError, refreshMetaMaskPermission } from '../utils/walletRpcCheck';
 import { transactionDiagnosis, type TransactionStage } from '../utils/transactionDiagnostics';
 
 // A transaction hash is public chain data, not a credential. Keep an unresolved
@@ -141,7 +141,7 @@ export function useOceanTransaction() {
         try {
           mintProvider=asRpcProvider(await connection.connector.getProvider());
           checkedRequest=action.type==='mint'?mintRequest(address,args.address,action.uri,gas):claimRequest(address,args.address,BigInt(action.id),gas);
-          if(IS_AMOY&&mintProvider.isMetaMask===true){stage='estimate';checkedRequest=await withAmoyMetaMaskFees(mintProvider,client,checkedRequest);stage='wallet-check';}
+          if(USE_INLINE_IMAGE_METADATA&&mintProvider.isMetaMask===true){stage='estimate';checkedRequest=await withMetaMaskFees(mintProvider,client,ECHOES_CHAIN.id,checkedRequest);stage='wallet-check';}
           await checkWalletCall(mintProvider,ECHOES_CHAIN.id,checkedRequest);
           if (USE_INLINE_IMAGE_METADATA) {
             stage = 'wallet-estimate';
