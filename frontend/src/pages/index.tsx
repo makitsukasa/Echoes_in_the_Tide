@@ -1,5 +1,6 @@
 import { useState, useRef } from 'react';
 import { OCEAN_CONTRACT_VERSION } from '../constants/contracts';
+import { SAMPLE_MESSAGES } from '../constants/sampleMessages';
 import { readGeneratedMessage, readGeneratedVariantCount } from '../utils/chainBottles';
 import { uniformBelow } from '../utils/indexlessBottles';
 import { toast } from 'sonner';
@@ -38,17 +39,12 @@ export default function Home() {
     setSampleLoading(true);
     try {
       // Draw again without repeating the preceding choice.
-      const variants = generatedEnabled ? await readGeneratedVariantCount() : 4;
+      const variants = generatedEnabled ? await readGeneratedVariantCount() : SAMPLE_MESSAGES.length;
       if (lastSeed.current >= variants) lastSeed.current = -1;
       let seed = Number(uniformBelow(BigInt(lastSeed.current < 0 ? variants : variants - 1)));
       if (lastSeed.current >= 0 && seed >= lastSeed.current) ++seed;
       lastSeed.current = seed;
-      const message = generatedEnabled ? await readGeneratedMessage(seed) : [
-        '波音を聞きながら、少しだけ肩の力を抜きました。これを読むあなたにも、穏やかな時間が訪れますように。',
-        '遠くの灯りが、波の間で揺れています。次の波まで、ひと息ついて。',
-        '潮が引いた砂浜に、小さな模様が残りました。あなたの歩幅で進めますように。',
-        '夕暮れの海は、きょうの色を少しずつ手放します。よい一日を。',
-      ][seed % 4];
+      const message = generatedEnabled ? await readGeneratedMessage(seed) : SAMPLE_MESSAGES[seed];
       if (request === sampleRequest.current) setSample({ seed, message, viewer });
     } catch {
       if (request === sampleRequest.current) toast.error('生成された小瓶を読み込めませんでした');

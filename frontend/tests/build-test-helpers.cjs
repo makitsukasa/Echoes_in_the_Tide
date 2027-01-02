@@ -1,7 +1,7 @@
 const ts = require('typescript');
 const fs = require('node:fs');
 const path = require('node:path');
-const files = ['utils/walletRpcCheck.ts','utils/transactionDiagnostics.ts','utils/filebase.ts','utils/chainBottles.ts','utils/indexlessBottles.ts','utils/subgraph.ts','utils/ipfsGateways.ts','utils/encryption.ts','constants/network.ts','constants/contracts.ts','types/BottleType.ts','stores/useBottleStore.ts'];
+const files = ['utils/walletRpcCheck.ts','utils/transactionDiagnostics.ts','utils/filebase.ts','utils/chainBottles.ts','utils/indexlessBottles.ts','utils/subgraph.ts','utils/ipfsGateways.ts','utils/encryption.ts','constants/network.ts','constants/contracts.ts','constants/sampleMessages.ts','types/BottleType.ts','stores/useBottleStore.ts'];
 for (const file of files) {
   const target = path.join('.test-build', file.replace(/\.ts$/, '.js'));
   fs.mkdirSync(path.dirname(target), { recursive:true });

@@ -8,6 +8,10 @@ const fingerprints = JSON.parse(readFileSync(new URL('./v4-release-fingerprint.j
 const oceanAbi = parseAbi(['function version() view returns(uint256)', 'function bottle() view returns(address)', 'function GENERATED_VARIANTS() view returns(uint256)']);
 const bottleAbi = parseAbi(['function ocean() view returns(address)', 'function nextTokenId() view returns(uint256)']);
 export const LEGACY_OCEAN = '0x8A8fBCf8134fc217314e251700636d09855c5700';
+const LEGACY_BOTTLE = '0x2704F5E809F29664D071432474e864fA270BC484';
+// Matching runtime fingerprints from the public Polygon dRPC and Allnodes endpoints.
+const LEGACY_OCEAN_SHA = 'eef28ef8c824e6e1cc1c981c0804df07676ccc57fcc3d10a4eb64e81a7528243';
+const LEGACY_BOTTLE_SHA = '254e36cd9cb017dd823ee69eafc56dd3bf8399bf584f0eaf51dace2767bd7d49';
 const valid = address => typeof address === 'string' && isAddress(address) && !/^0x0{40}$/i.test(address);
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 
@@ -58,7 +62,7 @@ export async function verifyProductionV4({address, imagePath, client, expected =
 /** Old contract remains separate. Check its pairing and collection status
  * before publishing both routes. Never migrate or modify it.
  */
-export async function verifyProductionLegacy({client, address = LEGACY_OCEAN}) {
+export async function verifyProductionLegacy({client, address = LEGACY_OCEAN, exact = false}) {
   if(await client.getChainId()!==137) throw Error('Production RPC is not Polygon chain 137');
   const code=await client.getCode({address});
   if(!code||code==='0x') throw Error('Legacy Ocean is not deployed');
@@ -66,13 +70,14 @@ export async function verifyProductionLegacy({client, address = LEGACY_OCEAN}) {
   if(!valid(bottle)) throw Error('Legacy Bottle address invalid');
   const [bottleCode,pair,count]=await Promise.all([client.getCode({address:bottle}),client.readContract({address:bottle,abi:bottleAbi,functionName:'ocean'}),client.readContract({address:bottle,abi:bottleAbi,functionName:'nextTokenId'})]);
   if(!bottleCode||bottleCode==='0x'||!valid(pair)||pair.toLowerCase()!==address.toLowerCase()) throw Error('Legacy Bottle pair mismatch');
+  if(exact && (address.toLowerCase()!==LEGACY_OCEAN.toLowerCase()||bottle.toLowerCase()!==LEGACY_BOTTLE.toLowerCase()||sha256(Buffer.from(code.slice(2),'hex'))!==LEGACY_OCEAN_SHA||sha256(Buffer.from(bottleCode.slice(2),'hex'))!==LEGACY_BOTTLE_SHA)) throw Error('Existing V1 production identity mismatch');
   if(typeof count!=='bigint'||count<0n) throw Error('Legacy collection count unavailable');
   if(await client.getChainId()!==137) throw Error('Production RPC changed chain');
   return {address,bottle,nextTokenId:count};
 }
 export function productionReadClient() {
   return createPublicClient({chain:polygon,transport:fallback([
-    http('https://polygon-bor-rpc.publicnode.com',{timeout:15000,retryCount:0}),
+    http('https://polygon.publicnode.com',{timeout:15000,retryCount:0}),
     http('https://polygon.drpc.org',{timeout:15000,retryCount:0})
   ]),cacheTime:0});
 }

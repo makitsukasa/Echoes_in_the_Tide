@@ -43,20 +43,20 @@ jobs:
           echo "ECHOES_PREVIOUS_V4_ADDRESS=$previous" >> "$GITHUB_ENV"
         fi
 
-    - name: Build verified mainnet site and legacy route
-      run: node tools/build-production-pages.mjs
+    - name: Build against the existing mainnet V1 contract only
+      run: node tools/build-production-pages.mjs --existing-v1
       working-directory: ./frontend
       env:
         NODE_ENV: production
         # The public site is always Polygon mainnet. Amoy is local-only.
         NEXT_PUBLIC_ECHOES_NETWORK: mainnet
         # Public deployment configuration; variables are not private keys.
-        NEXT_PUBLIC_OCEAN_V4_ADDRESS: ${{ vars.NEXT_PUBLIC_OCEAN_V4_ADDRESS }}
-        NEXT_PUBLIC_ECHOES_INLINE_IMAGE_METADATA: ${{ vars.NEXT_PUBLIC_ECHOES_INLINE_IMAGE_METADATA }}
+        NEXT_PUBLIC_OCEAN_V4_ADDRESS: ''
+        NEXT_PUBLIC_ECHOES_INLINE_IMAGE_METADATA: '1'
 
-    - name: Reject local fixture and incomplete legacy output
+    - name: Reject local fixture and any contract replacement
       run: |
-        node -e "const a=require('./frontend/out/release-info.json'); if(a.fixture!==false||a.chainId!==137||(a.version===4&&(!a.legacy||!require('node:fs').existsSync('./frontend/out/legacy/mybottles.html')))) throw Error('Not a publishable mainnet release')"
+        node -e "const a=require('./frontend/out/release-info.json'); if(a.fixture!==false||a.chainId!==137||a.version!==1||a.ocean.toLowerCase()!=='0x8a8fbcf8134fc217314e251700636d09855c5700'||a.existingContractOnly!==true||a.inlineImage!==true) throw Error('Not a publishable mainnet release')"
 
     - name: Deploy to GitHub Pages
       uses: peaceiris/actions-gh-pages@v4

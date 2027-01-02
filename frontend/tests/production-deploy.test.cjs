@@ -46,6 +46,7 @@ test('legacy pairing and existing token count are checked without editing or for
  await assert.rejects(verify({client:rpc({chain:80002}),address:oldOcean}),/137/);
  await assert.rejects(verify({client:rpc({legacyPair:ocean}),address:oldOcean}),/pair mismatch/);
  await assert.rejects(verify({client:rpc({legacyCount:null}),address:oldOcean}),/count unavailable/);
+ await assert.rejects(verify({client:rpc(),address:oldOcean,exact:true}),/production identity mismatch/);
 });
 
 test('published V4 address cannot be hidden by clearing or replacing it, even before first mint',async()=>{
