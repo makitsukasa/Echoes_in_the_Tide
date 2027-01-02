@@ -271,3 +271,47 @@ actual hook entrypoint with mock provider; its real browser rendering
 was not re-exercised. The genuine extension confirmation, refusal and
 successful local transaction were verified independently as detailed
 above. Public Amoy image mint and user -32603 remain unverified.
+
+
+## Actual browser UI recovery acceptance (2027-01-02)
+
+The previously untested real rendering of the new toast action was
+then exercised using the actual branch's Next static app in a separate
+Windows Chrome for Testing profile (no real wallet extension in this
+UI test; see the actual MetaMask transaction trials above separately).
+Generated static ZIP transferred with verified SHA-256
+bdb065051ebd6a3487aee00a84ce33d7fc76cbd4b47750da054c5fcc0928a004
+(823,233 bytes). Local Anvil with chain ID 80002, **loopback only**,
+deployed V4 at deterministic fixture address. Injected test provider
+and Filebase HTTP/multipart fixture were synthetic; all nonlocal
+network requests were blocked or fulfilled with fixtures.
+
+Actual UI clicks confirmed: image form and caption; first mint only
+one send returns 4100 and renders the action, no automatic permission
+request. Click action, simulate permission rejection, no extra send;
+click send intentionally again, receive 4100; click action, simulate
+permission approval; no additional send, image upload count stays one,
+caption remains intact. Click send manually, exactly one successful
+local EVM transaction, actual token 0 inline UTF-8 message/image URI
+matched. Zero JavaScript page errors. Full UI passed twice, including the portable test saved below after
+replacing timing assumptions with explicit send-event waits.
+
+Replay (never use a real network or production fixture):
+```sh
+# from frontend, with compiled contracts/out and available Anvil + Playwright
+NEXT_PUBLIC_ECHOES_NETWORK=amoy \
+NEXT_PUBLIC_AMOY_OCEAN_V4_ADDRESS=0xc5806EA76348d369460284F39E7b65027e6052Ba \
+NEXT_PUBLIC_AMOY_RPC_URL=http://127.0.0.1:55247 \
+NEXT_PUBLIC_BASE_PATH=/Echoes_in_the_Tide npm run build -- --webpack
+node tests/metamask-recovery-browser-local.cjs
+```
+Set ANVIL_BIN and PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH when not on PATH;
+optional ECHOES_RECOVERY_TEST_ROOT and ECHOES_RECOVERY_SITE_ROOT select
+a disposable profile workspace and built static site, and
+ECHOES_RECOVERY_OCEAN_ARTIFACT/BOTTLE_ARTIFACT override the compiled
+contract fixture paths. Port availability is checked before starting
+the local chain, exact deterministic address checked after deployment.
+All browser and chain processes were shut down and the disposable
+test profile removed. This supplements the real MetaMask **local**
+permission comparison, not a real public Amoy test. Mainnet remains
+on hold pending independent public testnet verification.
