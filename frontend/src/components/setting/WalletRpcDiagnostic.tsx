@@ -3,7 +3,7 @@ import { useAccount, usePublicClient } from 'wagmi';
 import { ECHOES_CHAIN, IS_AMOY } from '../../constants/network';
 import { OCEAN_ABI, OCEAN_CONTRACT_ADDRESS, OCEAN_CONTRACT_VERSION } from '../../constants/contracts';
 import { wagmiConfig } from '../../utils/wagmi';
-import { mintRequest, asRpcProvider, checkWalletCall, assertLegacyContract } from '../../utils/walletRpcCheck';
+import { mintRequest, asRpcProvider, checkWalletCall, assertLegacyContract, withAmoyMetaMaskFees } from '../../utils/walletRpcCheck';
 import { assertIndexlessContract } from '../../utils/indexlessBottles';
 import { transactionDiagnosis, type TransactionStage } from '../../utils/transactionDiagnostics';
 
@@ -31,7 +31,8 @@ export default function WalletRpcDiagnostic() {
       const gas=estimate+estimate/BigInt(5);
       stage='wallet-check';
       const provider=asRpcProvider(await connection.connector.getProvider());
-      const request=mintRequest(address,ocean,uri,gas);
+      let request=mintRequest(address,ocean,uri,gas);
+      if(provider.isMetaMask===true){stage='estimate';request=await withAmoyMetaMaskFees(provider,publicClient,request);stage='wallet-check';}
       await checkWalletCall(provider,ECHOES_CHAIN.id,request);
       stage='wallet-estimate';
       await provider.request({method:'eth_estimateGas',params:[request]});

@@ -31,21 +31,26 @@ function hexInteger(value:unknown):bigint {
   return BigInt(value);
 }
 
-/** The Amoy MetaMask image trial succeeded with explicit EIP-1559 fees and adequate
- * balance. Use the connected wallet's own read-only fee inputs. Never sign here. */
-export async function withAmoyMetaMaskFees(provider:RpcProvider,tx:CheckedRequest):Promise<CheckedRequest>{
+/** Amoy MetaMask EIP-1193 does not necessarily expose fee RPC methods.
+ * The working real wallet trial took fee and balance inputs from publicnode.
+ * Use the configured public-client transport on the verified chain, not
+ * unsupported optional wallet methods. The wallet still verifies the same
+ * calldata and exact gas/fee request and approves the transaction. */
+export async function withAmoyMetaMaskFees(provider:RpcProvider,client:PublicClient,tx:CheckedRequest):Promise<CheckedRequest>{
   if(provider.isMetaMask!==true)return tx;
   const from=await assertWalletAccount(provider,80002,tx.from);
+  if(await client.getChainId()!==80002)throw Error('public fee chain mismatch');
   const [block,tip,balance]=await Promise.all([
-    provider.request({method:'eth_getBlockByNumber',params:['latest',false]}),
-    provider.request({method:'eth_maxPriorityFeePerGas'}),
-    provider.request({method:'eth_getBalance',params:[tx.from,'latest']}),
+    client.getBlock({blockTag:'latest'}),
+    client.request({method:'eth_maxPriorityFeePerGas'}),
+    client.getBalance({address:from,blockTag:'latest'}),
   ]);
-  const base=hexInteger((block as {baseFeePerGas?:unknown}|null)?.baseFeePerGas);
+  if(typeof block.baseFeePerGas!=='bigint'||block.baseFeePerGas<0)throw Error('invalid Amoy base fee');
   const priority=hexInteger(tip);
-  const cap=base*BigInt(2)+priority;
+  const cap=block.baseFeePerGas*BigInt(2)+priority;
+  if(cap<=0)throw Error('invalid Amoy fee');
   const maximum=hexInteger(tx.gas)*cap;
-  if(maximum>hexInteger(balance))throw Error('insufficient funds for maximum gas cost');
+  if(maximum>balance)throw Error('insufficient funds for maximum gas cost');
   return {...tx,from,maxFeePerGas:toHex(cap),maxPriorityFeePerGas:toHex(priority)};
 }
 

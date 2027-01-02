@@ -11,7 +11,7 @@ const compiled = ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKin
 const H1='0x'+'11'.repeat(32), H2='0x'+'22'.repeat(32);
 const address='0x'+'aa'.repeat(20), ocean='0x'+'bb'.repeat(20);
 const key='echoes-pending-80002-'+ocean+'-'+address;
-function scenario({failWrite=false,failRead=false,replace=false,holdSend=false,receiptSuccess=false,failSend=false,sharedStorage,locks,provider,inline=false}={}){
+function scenario({failWrite=false,failRead=false,replace=false,holdSend=false,receiptSuccess=false,failSend=false,sharedStorage,locks,provider,inline=false,isAmoy=false,version=4,feeClient={}}={}){
   const values=sharedStorage||new Map(), events=new EventTarget(), toasts=[];
   let sends=0, confirmed=false, effects=[], states=[], index=0;
   const instances=new Map();
@@ -20,6 +20,7 @@ function scenario({failWrite=false,failRead=false,replace=false,holdSend=false,r
   const gate=new Promise(r=>release=r);
   const client={
     estimateContractGas: async()=>123n,
+    ...feeClient,
     waitForTransactionReceipt: async ({onReplaced})=>{
       if(receiptSuccess)return {status:'success'};
       if(replace){failWrite=true;onReplaced({reason:'repriced',transaction:{hash:H2}});}
@@ -35,12 +36,12 @@ function scenario({failWrite=false,failRead=false,replace=false,holdSend=false,r
       useSyncExternalStore(_subscribe,snapshot){return snapshot();}
     },
     wagmi:{useWriteContract:()=>({writeContractAsync:async()=>{sends++;enter();if(holdSend)await gate;if(failSend){failSend=false;throw new Error('user rejected');}return H1;}}),usePublicClient:()=>client,useAccount:()=>({isConnected:true,address,chainId:80002})},
-    '../constants/network':{ECHOES_CHAIN:{id:80002},ECHOES_CHAIN_LABEL:'fixture',USE_INLINE_IMAGE_METADATA:inline},
+    '../constants/network':{ECHOES_CHAIN:{id:80002},ECHOES_CHAIN_LABEL:'fixture',USE_INLINE_IMAGE_METADATA:inline,IS_AMOY:isAmoy},
     sonner:{toast:{error(message,options){toasts.push({message,options});},success(message){toasts.push({message});}}},
-    '../constants/contracts':{OCEAN_ABI:[],OCEAN_CONTRACT_ADDRESS:ocean,OCEAN_CONTRACT_VERSION:4},
+    '../constants/contracts':{OCEAN_ABI:[],OCEAN_CONTRACT_ADDRESS:ocean,OCEAN_CONTRACT_VERSION:version},
     '../utils/indexlessBottles':{assertIndexlessContract:async()=>{}},
-    '../utils/wagmi':{wagmiConfig:{state:{current:'mock',connections:new Map([['mock',{accounts:[address],chainId:80002,connector:{getProvider:async()=>provider}}]])}}},
-    '../utils/walletRpcCheck':inline?require('../.test-build/utils/walletRpcCheck.js'):{},
+    '../utils/wagmi':{wagmiConfig:{state:{current:'mock',connections:new Map([['mock',{accounts:[address],chainId:80002,connector:{getProvider:async()=>provider||{request:async req=>req.method==='eth_chainId'?'0x13882':'0x'}}}]])}}},
+    '../utils/walletRpcCheck':require('../.test-build/utils/walletRpcCheck.js'),
     '../utils/transactionDiagnostics':inline?require('../.test-build/utils/transactionDiagnostics.js'):{transactionDiagnosis:()=>({message:'fixture',code:'PENDING'})}
   };
   const module={exports:{}};
@@ -223,4 +224,67 @@ test('hook recovery is unavailable for other wallets or -32603 and never clears 
   assert.equal(s.calls.filter(m=>m==='wallet_requestPermissions').length,1);
   assert.equal(s.calls.filter(m=>m==='eth_sendTransaction').length,1);
   assert.equal(s.render().isLoading,false);
+});
+
+// This fixture exercises the R3 Amoy + MetaMask branch of the actual hook.
+// The provider rejects all optional fee methods with the exact observed -32601.
+// No real wallet, network, signature, account, or transactions.
+function amoyFeesScenario({publicError,clientChain=80002,balance=20000000000000000n,base=30000000000n,walletChain=80002,account=address,receiptSuccess=true}={}){
+  const calls=[], feeCalls=[];
+  const provider={isMetaMask:true,request:async req=>{
+    calls.push(req);
+    if(req.method==='eth_chainId')return ('0x'+walletChain.toString(16));
+    if(req.method==='eth_accounts')return [account];
+    if(req.method==='eth_call')return '0x';
+    if(req.method==='eth_estimateGas')return '0x7b';
+    if(req.method==='eth_sendTransaction')return H1;
+    throw Object.assign(new Error('Method not found'),{code:-32601});
+  }};
+  const feeClient={
+    async getChainId(){feeCalls.push('chain');return clientChain;},
+    async getBlock(opts){feeCalls.push('block');assert.equal(opts.blockTag,'latest');return {baseFeePerGas:base};},
+    async request(req){feeCalls.push('tip');assert.equal(req.method,'eth_maxPriorityFeePerGas');if(publicError)throw Object.assign(new Error('Method not found'),{code:-32601});return '0x1349647926';},
+    async getBalance(opts){feeCalls.push('balance');assert.equal(opts.address,address);assert.equal(opts.blockTag,'latest');return balance;}
+  };
+  return {calls,feeCalls,provider,...scenario({provider,inline:true,isAmoy:true,version:1,feeClient,receiptSuccess})};
+}
+const {mintRequest:makeMint,claimRequest:makeClaim}=require('../.test-build/utils/walletRpcCheck.js');
+for (const action of [mint,claim]) {
+  test('actual R3 Amoy MetaMask V1 '+action.type+' uses public fee methods and sends exactly the checked request',async()=>{
+    const s=amoyFeesScenario();
+    // Directly establish the unsupported old method without sending/signing.
+    for(const method of ['eth_getBlockByNumber','eth_maxPriorityFeePerGas','eth_getBalance'])await assert.rejects(s.provider.request({method}),e=>e.code===-32601);
+    s.calls.length=0;
+    await s.render().execute(action);
+    assert.deepEqual(s.feeCalls,['chain','block','tip','balance']);
+    const methods=s.calls.map(r=>r.method);
+    assert.deepEqual(methods,['eth_chainId','eth_accounts','eth_chainId','eth_call','eth_estimateGas','eth_chainId','eth_accounts','eth_sendTransaction']);
+    const request=s.calls.find(r=>r.method==='eth_sendTransaction').params[0];
+    const expected=action.type==='mint'?makeMint(address,ocean,action.uri,147n):makeClaim(address,ocean,BigInt(action.id),147n);
+    assert.deepEqual(request,{...expected,maxFeePerGas:'0x2141abd126',maxPriorityFeePerGas:'0x1349647926'});
+    assert.deepEqual(s.calls.find(r=>r.method==='eth_call').params,[request,'latest']);
+    // Same reference, not merely equal values: no hidden fee or chain rewrite.
+    assert.equal(s.calls.find(r=>r.method==='eth_call').params[0],request);
+    assert.equal(s.calls.find(r=>r.method==='eth_estimateGas').params[0],request);
+    assert.equal(s.sends,0,'wagmi fallback not used');
+    assert.equal(s.values.size,0,'confirmed receipt clears legacy pending hash');
+    assert.match(s.toasts.at(-1).message,/小瓶を(流しました|拾いました)/);
+  });
+}
+test('R3 public fee failure or mismatched chain/account/insufficient balance: no sends or new permission request',async()=>{
+  for(const parameters of [{publicError:true},{clientChain:137},{balance:1n},{base:null},{walletChain:137},{account:'0x'+'bb'.repeat(20)}]){
+    const s=amoyFeesScenario(parameters);
+    await assert.rejects(s.render().execute(mint));
+    assert.equal(s.calls.filter(r=>r.method==='eth_sendTransaction').length,0);
+    assert.equal(s.calls.filter(r=>r.method==='wallet_requestPermissions').length,0);
+    assert.equal(s.sends,0);
+    assert.equal(s.values.size,0);
+  }
+});
+test('R3 V1 receipt timeout retains legacy pending key and prevents duplicate send',async()=>{
+  const s=amoyFeesScenario({receiptSuccess:false});
+  await assert.rejects(s.render().execute(mint),/receipt timeout/);
+  assert.equal(s.values.get('echoes-pending-80002-'+address),H1);
+  await assert.rejects(s.render().execute(mint),/uncertain receipt/);
+  assert.equal(s.calls.filter(r=>r.method==='eth_sendTransaction').length,1);
 });

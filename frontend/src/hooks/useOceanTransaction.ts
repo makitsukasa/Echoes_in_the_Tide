@@ -141,7 +141,7 @@ export function useOceanTransaction() {
         try {
           mintProvider=asRpcProvider(await connection.connector.getProvider());
           checkedRequest=action.type==='mint'?mintRequest(address,args.address,action.uri,gas):claimRequest(address,args.address,BigInt(action.id),gas);
-          if(IS_AMOY&&mintProvider.isMetaMask===true){stage='estimate';checkedRequest=await withAmoyMetaMaskFees(mintProvider,checkedRequest);stage='wallet-check';}
+          if(IS_AMOY&&mintProvider.isMetaMask===true){stage='estimate';checkedRequest=await withAmoyMetaMaskFees(mintProvider,client,checkedRequest);stage='wallet-check';}
           await checkWalletCall(mintProvider,ECHOES_CHAIN.id,checkedRequest);
           if (USE_INLINE_IMAGE_METADATA) {
             stage = 'wallet-estimate';
